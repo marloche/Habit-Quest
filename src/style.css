@@ -226,6 +226,8 @@ form:has(select[name='every'] option[value='1']:checked) .start { display: none;
 .vol { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
 .vol input { flex: 1; min-height: 44px; accent-color: var(--accent); }
 .vol-pct { min-width: 5ch; text-align: right; }
+.now-playing { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
+.now-playing p { margin: 0; }
 
 /* Stats */
 .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding: 4px; }
@@ -538,9 +540,12 @@ body.still .float.juice { animation: fade 1.6s ease-out forwards !important; }
 .swatch svg { filter: drop-shadow(1px 1px 0 #1a1c2c) drop-shadow(-1px -1px 0 #1a1c2c); }
 
 /* Background scene: a fixed pixel-art layer behind everything, dimmed by the STRENGTH setting. */
-body { background: transparent; } /* html keeps the base color; a body background would paint over #bg */
-#bg { position: fixed; inset: 0; z-index: -1; overflow: hidden; background-repeat: no-repeat; image-rendering: pixelated; pointer-events: none; }
-#bg::after { content: ''; position: absolute; inset: 0; background: var(--bg); opacity: var(--dim); }
+body { background: transparent; } /* html keeps the base color; a body background would paint over the scene */
+.bg { position: fixed; inset: 0; z-index: -1; overflow: hidden; background-repeat: no-repeat; image-rendering: pixelated; pointer-events: none; }
+.bg::after { content: ''; position: absolute; inset: 0; background: var(--bg); opacity: var(--dim); }
+/* When the scene changes, a copy of the old one sits on top and fades away. */
+.bg-out { transition: opacity 1.4s ease-in-out; }
+.bg-out.gone { opacity: 0; }
 /* Panels are solid; text that sits straight on the scene gets a 1px dark outline to stay readable. */
 body.scened main :is(h3, p, label, .date-line, .empty) { text-shadow: 1px 1px 0 #1a1c2c, -1px -1px 0 #1a1c2c, 1px -1px 0 #1a1c2c, -1px 1px 0 #1a1c2c; }
 .spark { position: absolute; width: var(--p); height: var(--p); animation: var(--d) linear var(--t) infinite; background-size: 100% 100%; background-repeat: no-repeat; image-rendering: pixelated; }
@@ -593,9 +598,26 @@ body.scened main :is(h3, p, label, .date-line, .empty) { text-shadow: 1px 1px 0 
 @keyframes win-flicker { 0%, 86%, 100% { opacity: 1; } 88% { opacity: .35; } 91% { opacity: 1; } 94% { opacity: .5; } }
 @keyframes blink-px { 0%, 92%, 100% { opacity: 0; } 93%, 96% { opacity: 1; } }
 @keyframes flap { 50% { scale: 1 .35; } }
-#bg.still .spark, body.still :is(.juice, .juice *, .rare) { animation: none !important; }
+.s-rise { opacity: 0; animation-name: rise-px; }
+.s-spin { animation: spin var(--d) steps(24) var(--t) infinite; }
+.s-burst { opacity: 0; animation: burst-px var(--d) ease-out var(--t) infinite; }
+.s-wave { transform-origin: bottom; animation: wave-px var(--d) ease-in-out var(--t) infinite alternate; }
+@keyframes rise-px { 0% { transform: none; opacity: 0; } 8%, 80% { opacity: 1; } 100% { transform: translate(var(--dx, 0), var(--dy, 0)); opacity: 0; } }
+@keyframes burst-px { 0% { transform: scale(.15); opacity: 0; } 1% { opacity: 1; } 10% { transform: scale(1); opacity: 1; } 18%, 100% { transform: scale(1.1); opacity: 0; } }
+@keyframes wave-px { from { transform: skewX(-7deg); } to { transform: skewX(7deg); } }
+.bg.still .spark, body.still :is(.juice, .juice *, .rare) { animation: none !important; }
 body.still .bar.juice > div { transition: none !important; }
-#bg.still :is(.s-ember, .s-smoke, .s-glow, .s-fall, .s-rain) { display: none; }
+.bg.still :is(.s-ember, .s-smoke, .s-glow, .s-fall, .s-rain) { display: none; }
+
+/* Background picker: a tile per scene with a small still of it. In CYCLE a lit tile is in the cycle; in ONE SCENE
+   it's the one shown. NOW marks the scene on screen. */
+.scene-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin: 0 4px 16px; }
+.scene-tile { position: relative; display: grid; align-content: start; gap: 6px; padding: 4px 4px 6px; background: var(--panel); border: 0; color: var(--muted); font: inherit; font-size: 8px; line-height: 1.5; cursor: pointer; }
+.scene-tile img { display: block; width: 100%; aspect-ratio: 96 / 60; image-rendering: pixelated; }
+.scene-tile[aria-pressed='true'] { color: var(--text); box-shadow: 0 0 0 3px var(--gold); }
+.scene-tiles.cycle .scene-tile[aria-pressed='false'] img { opacity: .35; filter: grayscale(1); }
+.scene-tile[data-now]::after { content: 'NOW'; position: absolute; top: 6px; left: 6px; padding: 2px 3px; background: var(--gold); color: #1a1c2c; }
+.scene-tile:active { transform: translateY(2px); }
 
 /* Epic quests */
 .mq, .epic-card { background: var(--panel); }

@@ -201,6 +201,27 @@ describe('display settings in the save', () => {
     expect(parseState(JSON.stringify({ ...base, settings: { ...base.settings, bg: 'aurora' } })).settings.bg).toBe('aurora'); // scenes added later load too
     expect(() => parseState(JSON.stringify({ ...base, settings: { ...base.settings, bgStrength: 4 } }))).toThrow();
   });
+  it('the scene cycle round-trips and is checked', () => {
+    const cycle = { cycleOff: ['hell', 'storm'], cycleEvery: '15m', cycleShuffle: true, cycleDayNight: false };
+    const s = { ...base, settings: { ...base.settings, ...cycle } } as State;
+    expect(parseState(JSON.stringify(s)).settings).toEqual(s.settings);
+    const bad = (x: object) => () => parseState(JSON.stringify({ ...base, settings: { ...base.settings, ...x } }));
+    expect(bad({ cycleOff: ['plain'] })).toThrow(); // PLAIN isn't a scene to cycle
+    expect(bad({ cycleOff: 'hell' })).toThrow();
+    expect(bad({ cycleEvery: '5m' })).toThrow();
+    expect(bad({ cycleShuffle: 'yes' })).toThrow();
+  });
+  it('the TUNES pick round-trips and is checked', () => {
+    for (const tune of ['scene', 'shuffle', 'castle:2', 'graveyard:1']) {
+      const s = { ...base, settings: { ...base.settings, tune } } as State;
+      expect(parseState(JSON.stringify(s)).settings.tune).toBe(tune);
+    }
+    const bad = (tune: unknown) => () => parseState(JSON.stringify({ ...base, settings: { ...base.settings, tune } }));
+    expect(bad('castle:3')).toThrow();
+    expect(bad('moon:1')).toThrow();
+    expect(bad('auto:1')).toThrow();
+    expect(bad(2)).toThrow();
+  });
   it('sound settings round-trip and are checked', () => {
     const s = { ...base, settings: { ...base.settings, sfxVol: 1, music: true, musicVol: 3, ambience: false, ambVol: 1 } } as State;
     expect(parseState(JSON.stringify(s)).settings).toEqual(s.settings);

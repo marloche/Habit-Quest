@@ -1,7 +1,8 @@
-import { compile, freqOf, TRACKS, type Compiled, type Scene } from './logic/music';
+import { compile, freqOf, nextTune, passesOf, tuneOf, tuneScene, type Compiled, type Scene, type TuneId, type TunePick } from './logic/music';
 
-// Plays a scene's tune on a loop. A timer looks a little ahead and books notes on the audio clock, so timing stays
-// exact even when the page is busy. Switching scenes crossfades.
+// Plays the tunes one after another. A timer looks a little ahead and books notes on the audio clock, so timing stays
+// exact even when the page is busy. A tune goes round for a minute or two, then a short pause, then the next one
+// (nextTune picks it); a new scene or a new pick crossfades straight away.
 
 let noiseBuf: AudioBuffer | undefined;
 export function noise(c: AudioContext) {
@@ -16,12 +17,17 @@ export function noise(c: AudioContext) {
 const AHEAD = 0.2; // seconds booked ahead
 const TICK = 50; // ms between bookings
 const FADE = 0.7;
+const GAP = 1.2; // seconds of quiet between a tune ending and the next
 const LEAD_VOL = 0.035;
 const BASS_VOL = 0.05;
 
-type Playing = { scene: Scene; song: Compiled; out: GainNode; step: number; next: number; timer: number };
+// left: loops still to play, this one included.
+type Playing = { id: TuneId; song: Compiled; out: GainNode; step: number; next: number; timer: number; left: number };
 let now: Playing | undefined;
-const songs = new Map<Scene, Compiled>();
+let last: TuneId | undefined; // so music that comes back (the app shown again) carries on with the same tune
+let want: { scene: Scene; pick: TunePick } = { scene: 'plain', pick: 'scene' };
+let io: { c: AudioContext; bus: AudioNode } | undefined;
+const songs = new Map<TuneId, Compiled>();
 
 function tone(c: AudioContext, out: AudioNode, wave: OscillatorType, midi: number, t: number, dur: number, vol: number) {
   const osc = c.createOscillator();
@@ -66,7 +72,11 @@ export function drum(c: AudioContext, out: AudioNode, kind: 'k' | 's' | 'h', t: 
   src.stop(t + len + 0.01);
 }
 
-function book(c: AudioContext, p: Playing) {
+// Whether a tune suits what's wanted: with FOLLOW SCENE it has to be one of the scene's two.
+const fits = (id: TuneId) => (want.pick === 'scene' ? tuneScene(id) === want.scene : want.pick === 'shuffle' || id === want.pick);
+
+function book(p: Playing) {
+  const { c } = io!;
   const { song } = p;
   while (p.next < c.currentTime + AHEAD) {
     for (const e of song.lead[p.step]) tone(c, p.out, song.track.lead.wave, e.midi, p.next, e.len * song.stepSec, LEAD_VOL);
@@ -74,7 +84,38 @@ function book(c: AudioContext, p: Playing) {
     for (const k of song.drums[p.step]) drum(c, p.out, k, p.next);
     p.next += song.stepSec;
     p.step = (p.step + 1) % song.steps;
+    if (p.step > 0 || --p.left > 0) continue;
+    // The last loop is booked: hand over to the next tune after a pause. One tune on repeat just goes round again.
+    const id = nextTune(want.pick, want.scene, p.id, Math.random);
+    if (id === p.id) {
+      p.left = passesOf(song);
+      continue;
+    }
+    clearInterval(p.timer);
+    const end = p.next;
+    setTimeout(() => p.out.disconnect(), (end - c.currentTime + 0.5) * 1000);
+    return begin(id, end + GAP, false);
   }
+}
+
+// Starts a tune at audio time at, fading it in when it cuts in over another.
+function begin(id: TuneId, at: number, fade: boolean) {
+  const { c, bus } = io!;
+  if (!songs.has(id)) songs.set(id, compile(tuneOf(id)));
+  const song = songs.get(id)!;
+  const out = c.createGain();
+  if (fade) {
+    out.gain.setValueAtTime(0, c.currentTime);
+    out.gain.linearRampToValueAtTime(1, c.currentTime + FADE);
+  }
+  out.connect(bus);
+  const p: Playing = { id, song, out, step: 0, next: at, timer: 0, left: passesOf(song) };
+  p.timer = window.setInterval(() => book(p), TICK);
+  now = p;
+  last = id;
+  book(p);
+  // Tells NOW PLAYING, once the tune can be heard.
+  setTimeout(() => now === p && document.dispatchEvent(new CustomEvent('tune', { detail: id })), Math.max(0, (at - c.currentTime) * 1000));
 }
 
 function fadeOut(c: AudioContext, p: Playing) {
@@ -85,19 +126,22 @@ function fadeOut(c: AudioContext, p: Playing) {
   setTimeout(() => p.out.disconnect(), FADE * 1000 + 300); // notes already booked play out under the fade
 }
 
-// Plays this scene's tune; the same scene keeps playing where it is.
-export function startMusic(c: AudioContext, bus: AudioNode, scene: Scene) {
-  if (now?.scene === scene) return;
+// Plays what suits the scene and the TUNES pick; a tune that still suits them keeps playing where it is.
+export function startMusic(c: AudioContext, bus: AudioNode, scene: Scene, pick: TunePick) {
+  io = { c, bus };
+  want = { scene, pick };
+  if (now && fits(now.id)) return;
   if (now) fadeOut(c, now);
-  if (!songs.has(scene)) songs.set(scene, compile(TRACKS[scene]));
-  const out = c.createGain();
-  out.gain.setValueAtTime(0, c.currentTime);
-  out.gain.linearRampToValueAtTime(1, c.currentTime + FADE);
-  out.connect(bus);
-  const p: Playing = { scene, song: songs.get(scene)!, out, step: 0, next: c.currentTime + 0.05, timer: 0 };
-  p.timer = window.setInterval(() => book(c, p), TICK);
-  book(c, p);
-  now = p;
+  begin(!now && last && fits(last) ? last : nextTune(pick, scene, now?.id ?? last, Math.random), c.currentTime + 0.05, true);
+}
+
+// NEXT: on to the next tune now.
+export function skipTune() {
+  if (!now || !io) return;
+  const id = nextTune(want.pick, want.scene, now.id, Math.random);
+  if (id === now.id) return;
+  fadeOut(io.c, now);
+  begin(id, io.c.currentTime + 0.05, true);
 }
 
 export function stopMusic(c: AudioContext | undefined) {
@@ -105,4 +149,4 @@ export function stopMusic(c: AudioContext | undefined) {
   now = undefined;
 }
 
-export const musicPlaying = () => now?.scene;
+export const musicPlaying = () => now?.id;

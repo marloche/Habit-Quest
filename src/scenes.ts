@@ -1,12 +1,16 @@
-import type { Bg } from './logic/types';
+import type { Painted, Scene } from './logic/scene';
 
 // Background scenes, painted procedurally onto a small canvas (one canvas pixel = 3-5 screen pixels) so they fit
 // any screen shape. Moving bits are DOM sparks animated with CSS transforms and opacity, so nothing repaints per
 // frame and a hidden tab costs nothing. A spark can carry its own painted sprite (img), e.g. a ship that bobs.
-type Kind = 'flame' | 'twinkle' | 'ember' | 'smoke' | 'glow' | 'fall' | 'rain' | 'wander' | 'glide' | 'bob' | 'breathe' | 'sweep' | 'flash' | 'sway' | 'circle' | 'shoot' | 'haze' | 'halo' | 'flicker' | 'blink' | 'flap';
+type Kind = 'flame' | 'twinkle' | 'ember' | 'smoke' | 'glow' | 'fall' | 'rain' | 'wander' | 'glide' | 'bob' | 'breathe' | 'sweep' | 'flash' | 'sway' | 'circle' | 'shoot' | 'haze' | 'halo' | 'flicker' | 'blink' | 'flap' | 'rise' | 'spin' | 'burst' | 'wave';
 // dx, dy: travel in scene pixels; c: color; d: seconds per loop (randomized a little unless t is fixed too); t: start offset.
 type Spark = { x: number; y: number; k: Kind; w?: number; h?: number; img?: string; dx?: number; dy?: number; c?: string; d?: number; t?: number };
 type P = { W: number; H: number; rnd: () => number; rect: (x: number, y: number, w: number, h: number, c: string) => void; ctx: CanvasRenderingContext2D; sparks: Spark[] };
+
+// While a still is painted (a picker thumbnail), layer() keeps each sprite's canvas so paint() can draw in the
+// sprites that only move in place.
+let baking: Map<string, HTMLCanvasElement> | undefined;
 
 // Paints a small sprite layer for a spark, with the same tools as the scene.
 function layer(p: P, w: number, h: number, draw: (q: P) => void): string {
@@ -19,7 +23,9 @@ function layer(p: P, w: number, h: number, draw: (q: P) => void): string {
     ctx.fillRect(Math.round(x), Math.round(y), Math.round(rw), Math.round(rh));
   };
   draw({ W: w, H: h, ctx, rect, rnd: p.rnd, sparks: [] });
-  return canvas.toDataURL();
+  const url = canvas.toDataURL();
+  baking?.set(url, canvas);
+  return url;
 }
 
 // mulberry32: a seeded random, so a scene looks the same on every launch.
@@ -997,18 +1003,852 @@ function isles(p: P) {
   for (let i = 0; i < 3; i++) flyer(p, GULL, '#29366f', W + 2, Math.round(H * (0.2 + i * 0.07)), -(W + 14), 30 + i * 8);
 }
 
-const PAINT: Record<Exclude<Bg, 'auto' | 'plain'>, (p: P) => void> = { castle, dungeon, forest, hell, snow, harbor, grove, desert, aurora, lair, storm, isles };
+// ---------- Blossom Shrine ----------
+const KOI = ['wo.', '.oo'];
+const TORO = ['..s..', '.sss.', 'sssss', '.sys.', '.sss.', '..s..', '..s..', '.sss.'];
 
-// Paints the scene into el (a fixed, full-screen layer) at px screen pixels per scene pixel.
-export function mountScene(el: HTMLElement, scene: Exclude<Bg, 'auto'>, px: number, strength: number, anim: boolean) {
-  el.innerHTML = '';
-  el.style.backgroundImage = '';
-  el.className = anim ? '' : 'still';
-  el.style.setProperty('--p', `${px}px`);
-  el.style.setProperty('--dim', String([0.7, 0.45, 0.2][strength - 1]));
-  if (scene === 'plain') return;
-  const W = Math.ceil(innerWidth / px);
-  const H = Math.ceil(innerHeight / px);
+// A torii gate: two red pillars and a tie beam under a black top beam with upturned ends.
+function torii(p: P, cx: number, base: number, h: number) {
+  const { rect } = p;
+  const half = Math.round(h * 0.55);
+  const pw = Math.max(1, Math.round(h / 9));
+  rect(cx - half, base - h, pw, h, '#b13e53');
+  rect(cx + half - pw + 1, base - h, pw, h, '#b13e53');
+  rect(cx - half - 1, base - h + Math.round(h * 0.28), half * 2 + 3, Math.max(1, Math.round(h / 12)), '#b13e53');
+  const ty = base - h - 2;
+  rect(cx - half - 3, ty + 2, half * 2 + 7, 1, '#b13e53');
+  rect(cx - half - 4, ty, half * 2 + 9, 2, '#1a1c2c');
+  rect(cx - half - 5, ty - 1, 2, 1, '#1a1c2c');
+  rect(cx + half + 4, ty - 1, 2, 1, '#1a1c2c');
+  rect(cx, ty + 3, 1, Math.max(1, Math.round(h * 0.28) - 2), '#b13e53');
+  rect(cx - half - 1, base - 1, pw + 2, 1, '#1a1c2c');
+  rect(cx + half - pw, base - 1, pw + 2, 1, '#1a1c2c');
+}
+
+// A cherry tree: a dark forked trunk under clumps of blossom in three pinks.
+function sakura(p: P, x: number, base: number, h: number, s: number) {
+  const { rect, rnd } = p;
+  for (let i = 0; i < h; i++) {
+    const w = Math.max(1, Math.round(s * (3 - (i / h) * 1.6)));
+    rect(x - Math.floor(w / 2) + Math.round(Math.sin(i * 0.15) * s), base - i, w, 1, '#4a2f3a');
+  }
+  const top = base - h;
+  for (let i = 0; i < 9 * s; i++) {
+    rect(x - i, top + Math.round(i * 0.45), 1, 1, '#4a2f3a');
+    rect(x + i, top + 2 + Math.round(i * 0.55), 1, 1, '#4a2f3a');
+  }
+  const clumps = [[-9, 0, 7], [8, 2, 7], [0, -5, 8], [-15, 5, 5], [15, 7, 5], [-4, 3, 6], [5, -3, 6]];
+  for (const [dx, dy, r] of clumps) disc(p, x + dx * s, top + dy * s, Math.round(r * s), '#e86a92');
+  for (const [dx, dy, r] of clumps) disc(p, x + (dx - 1) * s, top + (dy - 1) * s, Math.round(r * s * 0.72), '#f7a8c4');
+  for (const [dx, dy, r] of clumps) disc(p, x + (dx - 2) * s, top + (dy - 2) * s, Math.max(1, Math.round(r * s * 0.3)), '#ffd6e5');
+  for (let i = 0; i < 26 * s; i++) rect(x + (rnd() - 0.5) * 34 * s, top + (rnd() - 0.6) * 18 * s, 1, 1, i % 4 ? '#ffd6e5' : '#b13e53');
+}
+
+function shrine(p: P) {
+  const { W, H, rnd, rect } = p;
+  const s = Math.min(1.5, Math.max(0.6, Math.min(W / 120, H / 150)));
+  const hz = Math.round(H * 0.48);
+  sky(p, ['#41a6f6', '#6cbdf2', '#a9dcf2', '#ffd6e5'], 0, hz + 4);
+  for (let i = 0; i < 3; i++) drifter(p, Math.round(H * 0.04 + i * H * 0.07), 80 + i * 25, { w: '#f4f4f4', s: '#ffd6e5' });
+  peak(p, Math.round(W * 0.7), hz + 3, Math.round(Math.min(H * 0.3, W * 0.42)), '#94b0c2', '#7b8fa8', ['#f4f4f4', '#c2d3df']);
+  ridge(p, hz, 4, '#2e9e57', 0.05, 1);
+  // the shrine hill (drawn before the meadow, so only its top shows)
+  const gy = hz + Math.round(10 * s);
+  const hx = Math.round(W * 0.3);
+  const hr = Math.round(Math.max(W * 0.27, 24 * s));
+  const top = gy - Math.round(16 * s);
+  blob(p, hx, gy, hr, gy - top, '#2e9e57');
+  blob(p, hx - 1, gy + 1, hr - 2, gy - top - 1, '#38b764');
+  rect(0, gy, W, H - gy, '#38b764');
+  for (let y = gy + 3; y < H; y += 5) for (let x = (y * 3) % 7; x < W; x += 7) rect(x, y, 2, 1, '#2e9e57');
+  for (let i = 0; i < W * 0.8; i++) rect(Math.floor(rnd() * W), gy + 2 + Math.floor(rnd() * (H - gy - 2)), 1, 1, i % 3 ? '#ffd6e5' : '#f7a8c4');
+  // a little hall on the hilltop, the gate in front of it, stone steps down
+  const hw = Math.round(18 * s);
+  const hh = Math.max(4, Math.round(7 * s));
+  const hy = top - hh + Math.round(2 * s);
+  rect(hx - Math.round(hw / 2), hy, hw, hh, '#5d275d');
+  for (let x = hx - Math.round(hw / 2); x < hx + hw / 2; x += Math.max(2, Math.round(4 * s))) rect(x, hy, 1, hh, '#b13e53');
+  const rw = Math.round(hw / 2 + 5 * s);
+  const rh = Math.max(3, Math.round(6 * s));
+  tri(p, hx, hy - rh, rw, rh, '#333c57');
+  rect(hx - rw - 1, hy - 1, rw * 2 + 3, 1, '#1a1c2c');
+  rect(hx - rw - 2, hy - 2, 1, 1, '#1a1c2c');
+  rect(hx + rw + 2, hy - 2, 1, 1, '#1a1c2c');
+  rect(hx, hy - rh - 2, 1, 2, '#ffcd75');
+  const tb = top + Math.round(6 * s);
+  torii(p, hx, tb, Math.round(15 * s));
+  for (let y = tb, i = 0; y < gy + Math.round(4 * s); y += 2, i++) {
+    const w = Math.round(4 * s + i * 0.8);
+    rect(hx - Math.floor(w / 2), y, w, 1, '#c2d3df');
+    rect(hx - Math.floor(w / 2), y + 1, w, 1, '#94b0c2');
+  }
+  sakura(p, hx - hr + Math.round(7 * s), gy - Math.round(3 * s), Math.round(10 * s), 0.55 * s);
+  sakura(p, hx + hr - Math.round(5 * s), gy - Math.round(1 * s), Math.round(9 * s), 0.5 * s);
+  // the koi pond, rimmed with stones, a stone lantern beside it
+  const pcx = Math.round(W * 0.6);
+  const pcy = Math.round(gy + (H - gy) * 0.62);
+  const prx = Math.round(Math.max(W * 0.24, 18 * s));
+  const pry = Math.max(5, Math.round(Math.min((H - gy) * 0.18, prx * 0.42)));
+  blob(p, pcx, pcy, prx + 2, pry + 2, '#94b0c2');
+  for (let a = 0; a < 6.28; a += 0.3) rect(pcx + Math.cos(a) * (prx + 2), pcy + Math.sin(a) * (pry + 2), 2, 1, Math.round(a * 10) % 6 < 3 ? '#566c86' : '#c2d3df');
+  blob(p, pcx, pcy, prx, pry, '#3b5dc9');
+  blob(p, pcx - 1, pcy - 1, Math.round(prx * 0.82), Math.round(pry * 0.62), '#41a6f6');
+  for (let i = 0; i < 6; i++) rect(pcx - prx * 0.6 + rnd() * prx * 1.2, pcy - pry * 0.5 + rnd() * pry, 3, 1, '#73eff7');
+  for (let i = 0; i < 4; i++) {
+    const lx = pcx - prx * 0.75 + rnd() * prx * 1.5;
+    const ly = pcy - pry * 0.55 + rnd() * pry * 1.1;
+    disc(p, lx, ly, Math.max(1, Math.round(1.5 * s)), '#38b764');
+    if (i % 2) rect(lx, ly - 1, 1, 1, '#ffd6e5');
+  }
+  const koi = (w: string, o: string) => layer(p, 3, 2, (q) => sprite(q, 0, 0, KOI, { w, o }));
+  const kr = Math.max(2, Math.round(Math.min(prx * 0.45, pry * 0.6)));
+  p.sparks.push({ x: pcx - 1, y: pcy - 1, k: 'circle', w: 3, h: 2, img: koi('#f4f4f4', '#ef7d57'), dx: kr, d: 14 });
+  p.sparks.push({ x: pcx - 1, y: pcy, k: 'circle', w: 3, h: 2, img: koi('#ffcd75', '#f4f4f4'), dx: Math.max(1, kr - 2), d: 19, t: -7 });
+  sprite(p, pcx - prx - 9, pcy - 8, TORO, { s: '#94b0c2', y: '#ffcd75' });
+  // two big cherry trees framing the view, petals drifting down
+  sakura(p, Math.round(W * 0.07), H - Math.round(6 * s), Math.round(Math.min(H * 0.3, 44 * s)), 1.1 * s);
+  sakura(p, Math.round(W * 0.95), H - Math.round(14 * s), Math.round(Math.min(H * 0.24, 36 * s)), 0.9 * s);
+  for (let i = 0, n = Math.min(40, Math.round(W / 3)); i < n; i++)
+    p.sparks.push({ x: Math.floor(rnd() * W * 1.4), y: Math.floor(rnd() * H * 0.35), k: 'fall', dx: -Math.round(30 + rnd() * 30), dy: Math.round(H * 0.75), c: i % 2 ? '#ffd6e5' : '#f7a8c4', d: 10 + rnd() * 6 });
+}
+
+// ---------- Mushroom Wood ----------
+const SNAIL = ['.sss..b', 'sSSs..b', 'sSss.bb', 'bbbbbbb'];
+
+// A toadstool: a pale stem with a ring, a domed cap (main, rim, sheen) and round spots.
+function toadstool(p: P, x: number, base: number, h: number, r: number, cap: [string, string, string], spot: string) {
+  const { rect } = p;
+  const sw = Math.max(2, Math.round(r * 0.34));
+  const sx = x - Math.floor(sw / 2);
+  const side = Math.max(1, Math.round(sw / 3));
+  rect(sx, base - h, sw, h, '#f2e3c4');
+  rect(sx + sw - side, base - h, side, h, '#d4bf96');
+  if (h > 8) rect(sx - 1, base - Math.round(h * 0.68), sw + 2, 1, '#d4bf96');
+  const cy = base - h;
+  const ry = Math.max(2, Math.round(r * 0.6));
+  const rim = Math.max(1, Math.round(ry * 0.25));
+  for (let dy = -ry; dy <= 0; dy++) {
+    const w = Math.round(r * Math.sqrt(1 - (dy / ry) ** 2));
+    rect(x - w, cy + dy, w * 2 + 1, 1, dy > -rim ? cap[1] : cap[0]);
+  }
+  rect(x - r + 1, cy + 1, r * 2 - 1, 1, '#c9b48a');
+  if (r >= 4) rect(x - Math.round(r * 0.6), cy - Math.round(ry * 0.7), Math.max(1, Math.round(r * 0.3)), 1, cap[2]);
+  for (const [fx, fy, fr] of [[-0.45, -0.45, 0.17], [0.15, -0.72, 0.14], [0.55, -0.36, 0.13], [-0.05, -0.3, 0.1]])
+    if (r * fr >= 0.5) disc(p, x + fx * r, cy + fy * ry, Math.round(r * fr), spot);
+}
+
+function mushroom(p: P) {
+  const { W, H, rnd, rect } = p;
+  const s = Math.min(1.6, Math.max(0.6, Math.min(W / 120, H / 150)));
+  const hz = Math.round(H * 0.5);
+  sky(p, ['#41a6f6', '#5cc8f6', '#73eff7', '#b7f4ec'], 0, hz);
+  for (let i = 0; i < 2; i++) drifter(p, Math.round(H * 0.05 + i * H * 0.08), 90 + i * 30, { w: '#f4f4f4', s: '#c2d3df' });
+  // the wood behind: two rows of round treetops
+  for (let x = -6; x < W + 6; x += 7 + Math.floor(rnd() * 6)) disc(p, x, hz - 8 - Math.floor(rnd() * 8), 7 + Math.floor(rnd() * 5), '#257179');
+  rect(0, hz - 8, W, 8, '#257179');
+  for (let x = -4; x < W + 4; x += 6 + Math.floor(rnd() * 5)) disc(p, x, hz - 2, 5 + Math.floor(rnd() * 4), '#2e9e57');
+  rect(0, hz, W, H - hz, '#2e9e57');
+  const gy = hz + Math.round(6 * s);
+  ridge(p, gy, 2, '#38b764', 0.07, 3);
+  for (let y = gy + 3; y < H; y += 5) for (let x = (y * 5) % 9; x < W; x += 9) rect(x, y, 1, 2, '#2e9e57');
+  for (let i = 0; i < W / 2; i++) rect(Math.floor(rnd() * W), gy + 3 + Math.floor(rnd() * (H - gy - 3)), 1, 1, ['#ffcd75', '#f7a8c4', '#f4f4f4'][i % 3]);
+  // sunbeams slanting down through the trees
+  p.ctx.globalAlpha = 0.1;
+  for (const [x0, bw] of [[0.1, 10], [0.42, 7], [0.68, 12]]) for (let y = 0; y < H; y++) rect(W * x0 + y * 0.45, y, bw * s, 1, '#ffcd75');
+  p.ctx.globalAlpha = 1;
+  // giant toadstools, far ones first, then small ones in the grass in front
+  const big = Math.round(Math.min(W * 0.24, 30 * s));
+  const bh = Math.round(Math.min(H * 0.34, 58 * s));
+  const bx = Math.round(W * 0.3);
+  const bb = gy + Math.round(14 * s);
+  toadstool(p, Math.round(W * 0.58), gy + Math.round(2 * s), Math.round(Math.min(H * 0.14, 22 * s)), Math.round(big * 0.42), ['#b13e53', '#7a2a3a', '#ef7d57'], '#f4f4f4');
+  toadstool(p, Math.round(W * 0.8), gy + Math.round(8 * s), Math.round(Math.min(H * 0.24, 40 * s)), Math.round(big * 0.7), ['#ef7d57', '#b8553a', '#ffcd75'], '#ffe9c4');
+  toadstool(p, bx, bb, bh, big, ['#b13e53', '#7a2a3a', '#ef7d57'], '#f4f4f4');
+  const caps: [string, string, string][] = [['#b13e53', '#7a2a3a', '#ef7d57'], ['#ef7d57', '#b8553a', '#ffcd75'], ['#41a6f6', '#3b5dc9', '#73eff7']];
+  const fy = gy + Math.round(16 * s);
+  const small = Array.from({ length: Math.max(4, Math.round(W / 18)) }, (_, i) => ({ x: Math.floor(rnd() * W), y: fy + Math.floor(rnd() * Math.max(1, H - fy - 2)), r: 2 + Math.floor(rnd() * 3 * s), c: caps[i % 3] }));
+  for (const m of small.sort((a, b) => a.y - b.y)) toadstool(p, m.x, m.y, m.r + 2, m.r, m.c, '#f4f4f4');
+  // a mossy log, and a snail taking its time along it
+  const ly = Math.round(gy + (H - gy) * 0.62);
+  const lx = Math.round(W * 0.06);
+  const lw = Math.round(Math.max(W * 0.3, 28 * s));
+  const lh = Math.max(5, Math.round(8 * s));
+  rect(lx, ly, lw, lh, '#7a4b2a');
+  rect(lx, ly, lw, 1, '#a0693a');
+  rect(lx, ly + lh - 1, lw, 1, '#5d3a20');
+  for (let x = lx + 3; x < lx + lw - 3; x += 5) rect(x, ly + 2, 2, 1, '#5d3a20');
+  const er = Math.floor(lh / 2);
+  disc(p, lx + lw, ly + er, er, '#d9b26c');
+  if (er > 1) disc(p, lx + lw, ly + er, er - 2, '#a0693a');
+  rect(lx + Math.round(lw * 0.3), ly - 1, 3, 1, '#38b764');
+  rect(lx + Math.round(lw * 0.72), ly - 1, 2, 1, '#a7f070');
+  const snail = layer(p, 7, 4, (q) => sprite(q, 0, 0, SNAIL, { s: '#ef7d57', S: '#ffcd75', b: '#d9b26c' }));
+  p.sparks.push({ x: lx + 2, y: ly - 4, k: 'glide', w: 7, h: 4, img: snail, dx: Math.max(4, lw - 12), d: 70 });
+  // spores floating, golden puffs off the big cap, two butterflies
+  for (let i = 0, n = Math.min(28, Math.round(W / 5)); i < n; i++)
+    p.sparks.push({ x: Math.floor(rnd() * W), y: Math.floor(hz * 0.5 + rnd() * (H - hz * 0.5)), k: 'wander', c: ['#ffcd75', '#a7f070', '#f4f4f4'][i % 3], d: 8 });
+  const capTop = bb - bh - Math.round(big * 0.6);
+  for (let i = 0; i < 6; i++) p.sparks.push({ x: Math.round(bx + (rnd() - 0.5) * big * 1.4), y: capTop + Math.round(big * 0.3 * rnd()), k: 'ember' });
+  const bfly = (c: string) => layer(p, 3, 3, (q) => sprite(q, 0, 0, ['a.a', '.k.', 'a.a'], { a: c, k: '#1a1c2c' }));
+  p.sparks.push({ x: -4, y: Math.round(hz - 6 * s), k: 'flap', w: 3, h: 3, img: bfly('#ffcd75'), dx: W + 8, d: 26 });
+  p.sparks.push({ x: W + 2, y: Math.round(gy + (H - gy) * 0.3), k: 'flap', w: 3, h: 3, img: bfly('#f7a8c4'), dx: -(W + 8), d: 34 });
+}
+
+// ---------- Sunken Ruins ----------
+const FISH = ['o.oo.', '.oooo', 'o.oo.'];
+const BUBBLE = ['.w.', 'w.w', '.w.'];
+
+// A strand of kelp with leaves, wiggling as it climbs.
+function kelp(q: P, x: number, base: number, h: number, c: string, seed: number) {
+  for (let i = 0; i < h; i++) {
+    const kx = x + Math.round(Math.sin(i * 0.25 + seed) * 1.2);
+    q.rect(kx, base - i, 1, 1, c);
+    if (i % 4 === 2) q.rect(kx + (i % 8 === 2 ? 1 : -1), base - i, 1, 1, '#38b764');
+  }
+}
+
+function ruins(p: P) {
+  const { W, H, rnd, rect } = p;
+  const s = Math.min(1.6, Math.max(0.6, Math.min(W / 120, H / 150)));
+  sky(p, ['#73eff7', '#41a6f6', '#3b5dc9', '#2f4aa8', '#29366f'], 0, H);
+  // the surface far above, and light falling through it
+  for (let x = 0; x < W; x++) rect(x, 2 + Math.round(Math.sin(x * 0.3) * 1.5), 1, 1, '#b7f4ec');
+  p.ctx.globalAlpha = 0.08;
+  for (const [x0, bw] of [[0.08, 8], [0.33, 12], [0.6, 7], [0.84, 10]]) for (let y = 0; y < H * 0.85; y++) rect(W * x0 + y * 0.3, y, bw * s * (1 + y / H), 1, '#f4f4f4');
+  p.ctx.globalAlpha = 1;
+  const fy = Math.round(H * 0.8);
+  // far ruins and kelp, dim in the deep water
+  for (let i = 0, n = Math.max(3, Math.round(W / 28)); i < n; i++) {
+    const x = Math.round((W * (i + 0.5)) / n + (rnd() - 0.5) * 8);
+    const h = Math.round((16 + rnd() * 22) * s);
+    const w = Math.max(2, Math.round(4 * s));
+    rect(x, fy - h, w, h, '#2a428f');
+    if (rnd() < 0.6) rect(x - 1, fy - h, w + 2, 2, '#2a428f');
+  }
+  for (let i = 0, n = Math.round(W / 9); i < n; i++) kelp(p, Math.floor(rnd() * W), fy, Math.round((8 + rnd() * 16) * s), '#1f5c63', i);
+  for (let i = 0; i < 6; i++) sprite(p, Math.floor(rnd() * W), Math.floor(H * 0.1 + rnd() * fy * 0.7), BUBBLE, { w: '#b7f4ec' });
+  // the sandy floor
+  ridge(p, fy, 2, '#c9b27a', 0.08, 3);
+  for (let y = fy + 2; y < H; y += 3) for (let x = (y * 7) % 11; x < W; x += 11) rect(x, y, 4, 1, '#a8925e');
+  // the temple: four columns on steps, one broken, its beam fallen into the sand
+  const cw = Math.max(3, Math.round(5 * s));
+  const ch = Math.round(Math.min(H * 0.3, 44 * s));
+  const gap = Math.round(cw * 2.6);
+  const span = 3 * gap + cw;
+  const x0 = Math.round(W * 0.5 - span / 2);
+  const base = fy + 2;
+  rect(x0 - 4, base - 2, span + 8, 2, '#94b0c2');
+  rect(x0 - 6, base, span + 12, 2, '#7b8fa8');
+  [ch, ch, Math.round(ch * 0.5), ch].forEach((h, i) => {
+    const x = x0 + i * gap;
+    const y = base - 2 - h;
+    rect(x, y, cw, h, '#c2d3df');
+    for (let fx = x + 1; fx < x + cw - 1; fx += 2) rect(fx, y, 1, h, '#a9bccb');
+    rect(x + cw - 1, y, 1, h, '#94b0c2');
+    rect(x - 1, base - 4, cw + 2, 2, '#94b0c2');
+    if (h < ch) for (let j = 0; j < cw; j++) rect(x + j, y - (j % 2 ? 1 : 2), 1, 2, '#c2d3df');
+    else rect(x - 1, y - 2, cw + 2, 2, '#c2d3df');
+    for (let k = 0; k < h / 4; k++) rect(x + Math.floor(rnd() * cw), y + Math.floor(rnd() * h), 1, 1, rnd() < 0.5 ? '#257179' : '#38b764');
+  });
+  const by = base - 4 - ch;
+  const bh = Math.max(2, Math.round(3 * s));
+  rect(x0 - 2, by - bh, gap + cw + 4, bh, '#c2d3df');
+  rect(x0 - 2, by - 1, gap + cw + 4, 1, '#94b0c2');
+  tri(p, x0 + Math.round((gap + cw) / 2), by - bh - Math.round(8 * s), Math.round((gap + cw) / 2) + 2, Math.round(8 * s), '#a9bccb');
+  rect(x0 + 3 * gap - 2, by - bh, cw + 4, bh, '#c2d3df');
+  rect(x0 + Math.round(span * 0.5), base + 1, Math.round(gap * 1.3), bh, '#a9bccb');
+  // coral, and a chest half sunk by the steps
+  const coral = (x: number, y: number, c: string, h: number) => {
+    rect(x, y - h, 1, h, c);
+    for (let i = 2; i < h; i += 2) {
+      const side = i % 4 ? 1 : -1;
+      rect(x + side, y - i, 1, 1, c);
+      rect(x + side * 2, y - i - 1, 1, 2, c);
+    }
+  };
+  for (let i = 0, n = Math.max(4, Math.round(W / 18)); i < n; i++)
+    coral(Math.floor(rnd() * W), fy + 4 + Math.floor(rnd() * Math.max(1, H - fy - 5)), ['#ef7d57', '#b13e53', '#f7a8c4', '#ffcd75'][i % 4], 3 + Math.floor(rnd() * 5 * s));
+  const cx = x0 + span + Math.round(6 * s);
+  rect(cx, base - 1, 7, 3, '#7a4b2a');
+  rect(cx, base - 2, 7, 1, '#a0693a');
+  rect(cx, base, 7, 1, '#ffcd75');
+  rect(cx + 3, base + 1, 1, 1, '#ffcd75');
+  p.sparks.push({ x: cx + 3, y: base + 1, k: 'twinkle', c: '#f4f4f4' });
+  // kelp swaying from its root
+  for (let i = 0, n = Math.max(3, Math.round(W / 22)); i < n; i++) {
+    const kh = Math.round((14 + rnd() * 22) * s);
+    const img = layer(p, 5, kh, (q) => {
+      kelp(q, 2, kh - 1, kh, '#257179', i);
+      kelp(q, 3, kh - 1, Math.round(kh * 0.7), '#38b764', i + 2);
+    });
+    p.sparks.push({ x: Math.floor(rnd() * W) - 2, y: fy + 3 - kh, k: 'wave', w: 5, h: kh, img, d: 2.5 + rnd() * 2 });
+  }
+  // fish: a school going right, two going left
+  const fish = (c: string, left: boolean) => layer(p, 5, 3, (q) => sprite(q, 0, 0, left ? FISH.map((r) => [...r].reverse().join('')) : FISH, { o: c }));
+  const school = fish('#ffcd75', false);
+  const sy = Math.round(H * 0.3);
+  for (let i = 0; i < 5; i++) p.sparks.push({ x: -8 - (i % 3) * 7, y: sy + (i % 2) * 5 + Math.floor(i / 2) * 2, k: 'glide', w: 5, h: 3, img: school, dx: W + 30, d: 30, t: -12 });
+  p.sparks.push({ x: W + 4, y: Math.round(H * 0.55), k: 'glide', w: 5, h: 3, img: fish('#ef7d57', true), dx: -(W + 20), d: 22 });
+  p.sparks.push({ x: W + 4, y: Math.round(H * 0.62), k: 'glide', w: 5, h: 3, img: fish('#f7a8c4', true), dx: -(W + 20), d: 27, t: -9 });
+  // bubbles rising, light dancing on the sand
+  const bub = layer(p, 3, 3, (q) => sprite(q, 0, 0, BUBBLE, { w: '#b7f4ec' }));
+  for (let i = 0, n = Math.max(6, Math.round(W / 14)); i < n; i++)
+    p.sparks.push({ x: Math.floor(rnd() * W), y: fy - Math.floor(rnd() * 8), k: 'rise', w: 3, h: 3, img: bub, dx: Math.round((rnd() - 0.5) * 8), dy: -Math.round(H * (0.45 + rnd() * 0.3)), d: 7 + rnd() * 6 });
+  for (let i = 0; i < 8; i++) p.sparks.push({ x: Math.floor(rnd() * W), y: fy + 2 + Math.floor(rnd() * Math.max(1, H - fy - 3)), k: 'twinkle', w: 2, h: 1, c: '#e8f4c8' });
+}
+
+// ---------- Harvest Farm ----------
+const SCARECROW = ['..yyy..', '.yyyyy.', '..fff..', '..kfk..', 'yrrrrry', '..rrr..', '..rrr..', '..bbb..', '...p...', '...p...', '...p...'];
+
+function farm(p: P) {
+  const { W, H, rnd, rect } = p;
+  const s = Math.min(1.6, Math.max(0.6, Math.min(W / 120, H / 150)));
+  const hz = Math.round(H * 0.46);
+  sky(p, ['#41a6f6', '#7ec4ef', '#f4d2a0', '#ffcd75'], 0, hz + 4);
+  const sx = Math.round(W * 0.8);
+  const sy = Math.round(hz * 0.4);
+  softGlow(p, sx, sy, Math.round(34 * s), '#ffcd75');
+  disc(p, sx, sy, Math.round(7 * s), '#ffcd75');
+  disc(p, sx, sy, Math.round(4 * s), '#fff2c4');
+  halo(p, sx, sy, Math.round(11 * s), '#ffcd75', 3);
+  for (let i = 0; i < 3; i++) drifter(p, Math.round(H * 0.04 + i * H * 0.08), 85 + i * 25, { w: '#fff0d8', s: '#f2b880' });
+  for (let i = 0; i < 2; i++) flyer(p, VULTURE, '#2b2433', W + 4, Math.round(H * (0.12 + i * 0.06)), -(W + 16), 26 + i * 8);
+  // far hills dotted with autumn trees
+  ridge(p, hz, 4, '#b98652', 0.04, 2);
+  for (let x = 2; x < W; x += 5 + Math.floor(rnd() * 7)) disc(p, x, hz - 2 + Math.floor(rnd() * 3), 1 + Math.floor(rnd() * 2), ['#ef7d57', '#b13e53', '#ffcd75'][x % 3]);
+  // the windmill on its hill; its sails turn (a spark), so only the tower is painted here
+  const mx = Math.round(W * 0.24);
+  const mb = hz + Math.round(9 * s);
+  blob(p, mx, mb + 4, Math.round(Math.max(W * 0.22, 22 * s)), Math.round(8 * s), '#c9a050');
+  const mh = Math.round(Math.min(H * 0.22, 30 * s));
+  for (let i = 0; i < mh; i++) {
+    const w = Math.round((3 + (i / mh) * 3) * s);
+    rect(mx - w, mb - mh + i, w * 2 + 1, 1, '#e8d9c0');
+    rect(mx + w - 1, mb - mh + i, 2, 1, '#c9b48a');
+  }
+  const capH = Math.max(3, Math.round(5 * s));
+  tri(p, mx, mb - mh - capH, Math.round(4 * s) + 1, capH, '#7a4b2a');
+  rect(mx - 1, mb - Math.round(5 * s), 3, Math.round(5 * s), '#5d3a20');
+  rect(mx, mb - Math.round(mh * 0.6), 1, 2, '#5d3a20');
+  const L = Math.round(13 * s);
+  const sail = layer(p, L * 2 + 1, L * 2 + 1, (q) => {
+    for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]])
+      for (let i = 2; i <= L; i++) {
+        const x = L + dx * i;
+        const y = L + dy * i;
+        q.rect(x, y, 1, 1, '#5d3a20');
+        if (i > 3) {
+          q.rect(x - dy, y + dx, 1, 1, '#f4f4f4');
+          q.rect(x - 2 * dy, y + 2 * dx, 1, 1, i % 2 ? '#f4f4f4' : '#c2d3df');
+        }
+      }
+    q.rect(L - 1, L - 1, 3, 3, '#5d3a20');
+  });
+  const hubY = mb - mh + Math.round(3 * s);
+  p.sparks.push({ x: mx - L, y: hubY - L, k: 'spin', w: L * 2 + 1, h: L * 2 + 1, img: sail, d: 10 });
+  // the wheat field, a red barn and two trees standing in it
+  const b1 = hz + Math.round(10 * s);
+  ridge(p, b1, 3, '#d9b26c', 0.05, 5);
+  for (let y = b1 + 4; y < H; y += 3) for (let x = (y * 5) % 7; x < W; x += 7) rect(x, y, 1, 2, '#c9a050');
+  const bw = Math.round(18 * s);
+  const bht = Math.round(11 * s);
+  const bx = Math.round(W * 0.56);
+  const bb = hz + Math.round(14 * s);
+  rect(bx, bb - bht, bw, bht, '#b13e53');
+  rect(bx + bw - 2, bb - bht, 2, bht, '#7a2a3a');
+  tri(p, bx + Math.floor(bw / 2), bb - bht - Math.round(7 * s), Math.ceil(bw / 2) + 1, Math.round(7 * s), '#5d275d');
+  const dw = Math.max(3, Math.round(bw * 0.4));
+  const dh = Math.max(3, Math.round(bht * 0.6));
+  const ddx = bx + Math.round((bw - dw) / 2);
+  rect(ddx, bb - dh, dw, dh, '#7a2a3a');
+  for (let i = 0; i < dw; i++) {
+    rect(ddx + i, bb - dh + Math.round((i / dw) * dh), 1, 1, '#f4f4f4');
+    rect(ddx + i, bb - 1 - Math.round((i / dw) * dh), 1, 1, '#f4f4f4');
+  }
+  rect(ddx - 1, bb - dh - 1, dw + 2, 1, '#f4f4f4');
+  rect(bx + Math.floor(bw / 2) - 1, bb - bht - Math.round(3 * s), 3, 2, '#f4f4f4');
+  const tree = (x: number, base: number, r: number) => {
+    rect(x, base - Math.round(r * 1.3), Math.max(1, Math.round(r / 4)), Math.round(r * 1.3), '#5d3a20');
+    const cy = base - Math.round(r * 1.6);
+    disc(p, x, cy, r, '#b13e53');
+    disc(p, x - 1, cy - 1, Math.round(r * 0.75), '#ef7d57');
+    disc(p, x - 2, cy - 2, Math.round(r * 0.35), '#ffcd75');
+  };
+  tree(Math.round(W * 0.88), hz + Math.round(16 * s), Math.round(7 * s));
+  tree(Math.round(W * 0.45), hz + Math.round(13 * s), Math.round(4 * s));
+  // a ploughed field, then the meadow in front with a scarecrow, hay bales and pumpkins
+  const b2 = hz + Math.round(22 * s);
+  ridge(p, b2, 3, '#a0693a', 0.04, 7);
+  for (let y = b2 + 4; y < H; y += 2) rect(0, y, W, 1, y % 4 ? '#8a5a32' : '#7a4b2a');
+  const b3 = hz + Math.round(34 * s);
+  ridge(p, b3, 3, '#c9a050', 0.05, 9);
+  for (let y = b3 + 4; y < H; y += 4) for (let x = (y * 3) % 6; x < W; x += 6) rect(x, y, 1, 2, '#b98a3a');
+  const sc = s > 1.2 ? 2 : 1;
+  sprite(p, Math.round(W * 0.4), b3 - 8 * sc, SCARECROW, { y: '#ffcd75', f: '#f2e3c4', k: '#1a1c2c', r: '#3b5dc9', b: '#7a4b2a', p: '#5d3a20' }, sc);
+  const hay = (x: number, y: number, r: number) => {
+    disc(p, x, y, r, '#d9b26c');
+    disc(p, x, y, Math.max(1, Math.round(r * 0.6)), '#ffcd75');
+    rect(x, y, 1, 1, '#b98a3a');
+    rect(x - r, y + r, r * 2 + 1, 1, '#8a5a32');
+  };
+  hay(Math.round(W * 0.72), b3 + Math.round(8 * s), Math.round(5 * s));
+  hay(Math.round(W * 0.84), b3 + Math.round(11 * s), Math.round(4 * s));
+  const pumpkin = (x: number, y: number, r: number) => {
+    blob(p, x, y, Math.round(r * 1.3), r, '#ef7d57');
+    for (const fx of [-0.6, 0, 0.6]) rect(x + Math.round(fx * r), y - r + 1, 1, r * 2 - 1, '#c9603a');
+    rect(x, y - r - 2, 1, 2, '#38b764');
+    rect(x + 1, y - r - 2, 2, 1, '#38b764');
+  };
+  const pumps = Array.from({ length: Math.max(3, Math.round(W / 30)) }, () => ({ x: Math.floor(rnd() * W), y: Math.min(H - 3, b3 + 6 + Math.floor(rnd() * Math.max(1, H - b3 - 8))), r: 2 + Math.floor(rnd() * 3 * s) }));
+  for (const k of pumps.sort((a, b) => a.y - b.y)) pumpkin(k.x, k.y, k.r);
+  // leaves on the wind
+  for (let i = 0, n = Math.min(30, Math.round(W / 5)); i < n; i++)
+    p.sparks.push({ x: Math.floor(rnd() * W * 1.3), y: Math.floor(rnd() * H * 0.5), k: 'fall', dx: -Math.round(20 + rnd() * 40), dy: Math.round(H * 0.6), c: ['#ef7d57', '#b13e53', '#ffcd75'][i % 3], d: 9 + rnd() * 7 });
+}
+
+// ---------- Lantern Festival ----------
+const LANTERN = ['.k.', 'rrr', 'ryr', 'rrr', '.k.'];
+const SKY_LANTERN = ['ooo', 'oyo', 'oyo', '.o.'];
+const BOAT = ['....y....', '....k....', 'hhhhhhhhh', '.hhhhhhh.'];
+
+// A pagoda: stacked tiers, each a lit wall under a dark roof with upturned eaves, a spire on top.
+function pagoda(p: P, cx: number, base: number, tiers: number, s: number) {
+  const { rect } = p;
+  let y = base;
+  for (let i = 0; i < tiers; i++) {
+    const w = Math.round((14 - i * 2.5) * s);
+    const h = Math.max(3, Math.round((7 - i * 0.6) * s));
+    rect(cx - Math.floor(w / 2), y - h, w, h, '#2b2433');
+    for (let x = cx - Math.floor(w / 2) + 2; x < cx + w / 2 - 2; x += 3) rect(x, y - h + 2, 1, Math.max(1, h - 4), '#ffcd75');
+    const rw = Math.round(w / 2 + 3 * s);
+    rect(cx - rw, y - h - 1, rw * 2 + 1, 2, '#1a1c2c');
+    rect(cx - rw - 1, y - h - 2, 1, 1, '#1a1c2c');
+    rect(cx + rw + 1, y - h - 2, 1, 1, '#1a1c2c');
+    y -= h + 2;
+  }
+  rect(cx, y - Math.round(5 * s), 1, Math.round(5 * s), '#566c86');
+  rect(cx, y - Math.round(5 * s) - 1, 1, 1, '#ffcd75');
+}
+
+function festival(p: P) {
+  const { W, H, rnd, rect } = p;
+  const s = Math.min(1.6, Math.max(0.6, Math.min(W / 120, H / 150)));
+  const hz = Math.round(H * 0.56);
+  sky(p, ['#141a26', '#1a1c2c', '#252a52', '#3b2a55'], 0, hz);
+  for (let i = 0; i < (W * hz) / 180; i++) {
+    const x = Math.floor(rnd() * W);
+    const y = Math.floor(rnd() * hz * 0.6);
+    rect(x, y, 1, 1, rnd() < 0.3 ? '#f4f4f4' : '#94b0c2');
+    if (i % 6 === 0) p.sparks.push({ x, y, k: 'twinkle' });
+  }
+  const mx = Math.round(W * 0.18);
+  const my = Math.round(H * 0.12);
+  glowAt(p, mx, my, Math.round(12 * s), '#f4f4f4');
+  disc(p, mx, my, Math.round(5 * s), '#f4f4f4');
+  disc(p, mx + 1, my + 1, Math.max(1, Math.round(1.5 * s)), '#c2d3df');
+  ridge(p, hz - Math.round(12 * s), 5, '#20243f', 0.05, 3);
+  // the town on the far bank, lit up, a pagoda above the roofs
+  softGlow(p, W / 2, hz, Math.round(W * 0.6), '#ef7d57');
+  for (let x = -4; x < W + 4; ) {
+    const hw = Math.round((10 + rnd() * 8) * s);
+    const hh = Math.round((7 + rnd() * 9) * s);
+    rect(x, hz - hh, hw, hh, '#262238');
+    rect(x - 2, hz - hh - 2, hw + 4, 2, '#1a1c2c');
+    rect(x - 3, hz - hh - 3, 1, 1, '#1a1c2c');
+    rect(x + hw + 2, hz - hh - 3, 1, 1, '#1a1c2c');
+    tri(p, x + Math.floor(hw / 2), hz - hh - 2 - Math.round(4 * s), Math.floor(hw / 2), Math.round(4 * s), '#1a1c2c');
+    for (let wy = hz - hh + 2; wy < hz - 3; wy += 4)
+      for (let wx = x + 2; wx < x + hw - 3; wx += 4)
+        if (rnd() < 0.6) {
+          rect(wx, wy, 2, 2, '#ffcd75');
+          if (rnd() < 0.25) p.sparks.push({ x: wx, y: wy, k: 'flicker', w: 2, h: 2, c: '#ffcd75', d: 4 + rnd() * 4 });
+        }
+    x += hw + Math.round((3 + rnd() * 5) * s);
+  }
+  pagoda(p, Math.round(W * 0.74), hz, 4, s);
+  // the river, full of the town's light
+  rect(0, hz, W, H - hz, '#1a2440');
+  for (let y = hz + 2; y < H; y += 3) for (let x = (y * 5) % 13; x < W; x += 13) rect(x, y, 4, 1, '#232f55');
+  p.ctx.globalAlpha = 0.45;
+  for (let i = 0; i < W * 0.7; i++) rect(Math.floor(rnd() * W), hz + 1 + Math.floor(rnd() * (H - hz) * 0.45), 1 + Math.floor(rnd() * 3), 1, rnd() < 0.5 ? '#ef7d57' : '#ffcd75');
+  p.ctx.globalAlpha = 1;
+  for (let i = 0; i < 10; i++) p.sparks.push({ x: Math.floor(rnd() * W), y: hz + 2 + Math.floor(rnd() * (H - hz) * 0.5), k: 'twinkle', w: 2, h: 1, c: '#ffcd75' });
+  // a moon bridge: the arch and its reflection make a full circle
+  const bcx = Math.round(W * 0.38);
+  const wy = hz + Math.round((H - hz) * 0.42);
+  const R = Math.round(Math.min(W * 0.26, (H - hz) * 0.5, 40 * s));
+  const th = Math.max(2, Math.round(3 * s));
+  const arc = (alpha: number, c: string, flip: boolean) => {
+    p.ctx.globalAlpha = alpha;
+    for (let x = -R; x <= R; x++) {
+      const a = Math.round(Math.sqrt(R * R - x * x) * 0.8);
+      const b = Math.round(Math.sqrt(Math.max(0, (R - th) ** 2 - x * x)) * 0.8);
+      rect(bcx + x, flip ? wy + b : wy - a, 1, Math.max(1, a - b), c);
+    }
+    p.ctx.globalAlpha = 1;
+  };
+  arc(0.35, '#b13e53', true);
+  arc(1, '#b13e53', false);
+  for (let x = -R; x <= R; x++) {
+    const a = Math.round(Math.sqrt(R * R - x * x) * 0.8);
+    rect(bcx + x, wy - a - 3, 1, 1, '#ef7d57');
+    if (x % 4 === 0) rect(bcx + x, wy - a - 3, 1, 3, '#ef7d57');
+  }
+  for (const lx of [bcx - R, bcx, bcx + R]) {
+    const ly = wy - Math.round(Math.sqrt(Math.max(0, R * R - (lx - bcx) ** 2)) * 0.8) - 9;
+    glowAt(p, lx, ly + 2, 6, '#ef7d57');
+    sprite(p, lx - 1, ly, LANTERN, { k: '#1a1c2c', r: '#b13e53', y: '#ffcd75' });
+    halo(p, lx, ly + 2, 5, '#ef7d57', 2.2);
+  }
+  // a string of paper lanterns across the sky
+  const x0 = -2;
+  const x1 = W + 2;
+  const y0 = Math.round(H * 0.08);
+  const y1 = Math.round(H * 0.14);
+  const sag = Math.round(H * 0.08);
+  for (let x = x0, n = 0; x <= x1; x++) {
+    const t = (x - x0) / (x1 - x0);
+    const y = Math.round(y0 + (y1 - y0) * t + sag * 4 * t * (1 - t));
+    rect(x, y, 1, 1, '#333c57');
+    if ((x - x0) % Math.max(5, Math.round(7 * s)) === 3) {
+      glowAt(p, x, y + 3, 4, '#ef7d57');
+      sprite(p, x - 1, y + 1, LANTERN, { k: '#1a1c2c', r: n % 3 ? '#b13e53' : '#ef7d57', y: '#ffcd75' });
+      if (n % 3 === 0) halo(p, x, y + 3, 4, '#ef7d57', 2 + (n % 4) * 0.4);
+      n++;
+    }
+  }
+  // sky lanterns: some hang in the sky, more float up from the town
+  for (let i = 0, n = Math.max(4, Math.round(W / 22)); i < n; i++) {
+    const x = Math.floor(rnd() * W);
+    const y = Math.round(H * 0.2 + rnd() * Math.max(1, hz - H * 0.32));
+    glowAt(p, x + 1, y + 2, 4, '#ef7d57');
+    sprite(p, x, y, SKY_LANTERN, { o: '#ef7d57', y: '#ffcd75' });
+  }
+  const sl = layer(p, 3, 4, (q) => sprite(q, 0, 0, SKY_LANTERN, { o: '#ef7d57', y: '#ffcd75' }));
+  for (let i = 0, n = Math.min(14, Math.max(6, Math.round(W / 12))); i < n; i++)
+    p.sparks.push({ x: Math.floor(rnd() * W), y: hz - Math.floor(rnd() * 6), k: 'rise', w: 3, h: 4, img: sl, dx: Math.round((rnd() - 0.3) * 20), dy: -Math.round(hz * (0.7 + rnd() * 0.25)), d: 20 + rnd() * 14 });
+  // fireworks bursting now and then
+  const ring = (c: string, r: number) => layer(p, r * 2 + 1, r * 2 + 1, (q) => {
+    for (let a = 0; a < 12; a++) {
+      const ang = (a / 12) * Math.PI * 2;
+      q.rect(r + Math.round(Math.cos(ang) * r), r + Math.round(Math.sin(ang) * r), 1, 1, c);
+      q.rect(r + Math.round(Math.cos(ang) * r * 0.55), r + Math.round(Math.sin(ang) * r * 0.55), 1, 1, '#f4f4f4');
+    }
+    q.rect(r, r, 1, 1, '#f4f4f4');
+  });
+  ['#ef7d57', '#73eff7', '#f7a8c4'].forEach((c, i) => {
+    const r = Math.round((6 + rnd() * 4) * s);
+    p.sparks.push({ x: Math.round(W * (0.25 + 0.25 * i)) - r, y: Math.round(hz * (0.2 + rnd() * 0.25)) - r, k: 'burst', w: r * 2 + 1, h: r * 2 + 1, img: ring(c, r), d: 7 + i * 2.3, t: -i * 2.1 });
+  });
+  // boats with lanterns, rocking on the river
+  const boat = layer(p, 9, 4, (q) => sprite(q, 0, 0, BOAT, { y: '#ffcd75', k: '#1a1c2c', h: '#5d3a20' }));
+  const by = Math.round(H - (H - hz) * 0.2);
+  p.sparks.push({ x: Math.round(W * 0.68), y: by, k: 'bob', w: 9, h: 4, img: boat, d: 3.2 });
+  p.sparks.push({ x: Math.round(W * 0.1), y: Math.round(by - (H - hz) * 0.14), k: 'bob', w: 9, h: 4, img: boat, d: 2.7 });
+}
+
+// ---------- Crystal Cavern ----------
+type Gem = [string, string, string]; // lit face, body, dark edge
+const CYAN: Gem = ['#b7f4f7', '#73eff7', '#3b5dc9'];
+const VIOLET: Gem = ['#ecc8ff', '#c08af0', '#5d275d'];
+
+// A crystal: a leaning prism with a lit face and a dark edge, narrowing to a point.
+function crystal(p: P, x: number, base: number, h: number, w: number, lean: number, g: Gem) {
+  for (let i = 0; i < h; i++) {
+    const narrow = i > h - w ? i - (h - w) : 0;
+    const width = Math.max(1, w - narrow);
+    const left = x + Math.round((i / h) * lean) + Math.floor(narrow / 2);
+    p.rect(left, base - i, width, 1, g[1]);
+    p.rect(left, base - i, Math.max(1, Math.floor(width / 2)), 1, g[0]);
+    p.rect(left + width - 1, base - i, 1, 1, g[2]);
+  }
+}
+
+// A cluster of crystals with a soft glow behind it and a glint on the tallest tip.
+function cluster(p: P, x: number, base: number, size: number, g: Gem) {
+  softGlow(p, x, base - size, Math.round(size * 1.6), g[1]);
+  for (const [dx, hf, lean] of [[-0.5, 0.55, -0.35], [0.45, 0.6, 0.3], [0, 1, 0.08], [-0.25, 0.75, -0.15], [0.25, 0.8, 0.12]])
+    crystal(p, Math.round(x + dx * size * 0.8), base, Math.round(size * hf * 1.4), Math.max(2, Math.round(size * 0.22)), Math.round(lean * size), g);
+  halo(p, x, base - size, size, g[1], 3);
+  p.sparks.push({ x: x + Math.round(size * 0.08), y: base - Math.round(size * 1.4), k: 'twinkle', c: '#f4f4f4' });
+}
+
+function cavern(p: P) {
+  const { W, H, rnd, rect } = p;
+  const s = Math.min(1.6, Math.max(0.6, Math.min(W / 120, H / 150)));
+  rect(0, 0, W, H, '#16131f');
+  for (let i = 0; i < (W * H) / 50; i++) rect(Math.floor(rnd() * W), Math.floor(rnd() * H), 2 + Math.floor(rnd() * 4), 1 + Math.floor(rnd() * 2), rnd() < 0.5 ? '#1d1829' : '#221d33');
+  softGlow(p, W / 2, Math.round(H * 0.6), Math.round(Math.max(W, H) * 0.5), '#3b5dc9');
+  const fy = Math.round(H * 0.74);
+  // stalactites, some of them dripping
+  const drips: [number, number][] = [];
+  for (let x = 1; x < W; x += 4 + Math.floor(rnd() * 8)) {
+    const h = Math.round((5 + rnd() * 20) * s);
+    const w = 1 + Math.floor(rnd() * 3);
+    for (let i = 0; i < h; i++) {
+      const ww = Math.round(w * (1 - i / h));
+      rect(x - ww, i, ww * 2 + 1, 1, i % 6 === 1 ? '#333c57' : '#262b44');
+    }
+    if (rnd() < 0.3) drips.push([x, h]);
+  }
+  rect(0, 0, W, Math.round(3 * s), '#262b44');
+  // the floor, stalagmites
+  ridge(p, fy, 3, '#1f1c2b', 0.09, 6);
+  for (let x = 3; x < W; x += 9 + Math.floor(rnd() * 12)) {
+    const h = Math.round((4 + rnd() * 10) * s);
+    tri(p, x, fy - h + 2, 1 + Math.floor(rnd() * 3), h, '#2b2840');
+  }
+  for (let i = 0; i < W; i++) rect(Math.floor(rnd() * W), fy + 3 + Math.floor(rnd() * Math.max(1, H - fy - 3)), 2, 1, '#28243a');
+  // the still pool, catching the crystals' light
+  const pcx = Math.round(W * 0.5);
+  const pcy = Math.round(fy + (H - fy) * 0.5);
+  const prx = Math.round(Math.max(W * 0.3, 22 * s));
+  const pry = Math.max(4, Math.round(Math.min((H - fy) * 0.32, prx * 0.3)));
+  blob(p, pcx, pcy, prx + 1, pry + 1, '#2b2840');
+  blob(p, pcx, pcy, prx, pry, '#121a30');
+  p.ctx.globalAlpha = 0.5;
+  for (let i = 0; i < 8; i++) rect(pcx - prx * 0.7 + rnd() * prx * 1.4, pcy - pry * 0.6 + rnd() * pry * 1.2, 2 + Math.floor(rnd() * 5), 1, i % 2 ? '#73eff7' : '#c08af0');
+  p.ctx.globalAlpha = 1;
+  // crystals: big clusters to each side, smaller ones round the pool
+  const big = Math.round(Math.min(W * 0.14, 18 * s));
+  cluster(p, Math.round(W * 0.16), fy + 2, big, VIOLET);
+  cluster(p, Math.round(W * 0.84), fy + 3, Math.round(big * 0.9), CYAN);
+  cluster(p, Math.round(W * 0.5), fy - 1, Math.round(big * 0.55), CYAN);
+  for (let i = 0, n = Math.max(3, Math.round(W / 30)); i < n; i++) {
+    const x = Math.floor(rnd() * W);
+    const y = fy + 6 + Math.floor(rnd() * Math.max(1, H - fy - 8));
+    if (Math.abs(x - pcx) < prx + 4 && Math.abs(y - pcy) < pry + 4) continue; // not in the pool
+    cluster(p, x, y, Math.round((3 + rnd() * 3) * s), i % 2 ? VIOLET : CYAN);
+  }
+  for (const [x, h] of drips) p.sparks.push({ x, y: h + 1, k: 'fall', dy: Math.max(4, pcy - h - 2), c: '#73eff7', d: 2 + rnd() * 3 });
+  for (let i = 0, n = Math.min(18, Math.round(W / 7)); i < n; i++)
+    p.sparks.push({ x: Math.floor(rnd() * W), y: Math.floor(H * 0.25 + rnd() * H * 0.6), k: 'wander', c: i % 2 ? '#c08af0' : '#73eff7', d: 11 });
+}
+
+// ---------- Starfall Tower ----------
+function tower(p: P) {
+  const { W, H, rnd, rect } = p;
+  const s = Math.min(1.6, Math.max(0.6, Math.min(W / 120, H / 150)));
+  sky(p, ['#0f1019', '#141a33', '#1a2149', '#29366f'], 0, H);
+  // the milky way, a faint band across the sky, and the stars
+  p.ctx.globalAlpha = 0.2;
+  for (let i = 0; i < W * 5; i++) {
+    const t = rnd();
+    rect(t * W, H * 0.04 + t * H * 0.36 + (rnd() - 0.5) * H * 0.12, 1, 1, rnd() < 0.5 ? '#c2d3df' : '#73eff7');
+  }
+  p.ctx.globalAlpha = 1;
+  for (let i = 0; i < (W * H) / 70; i++) {
+    const x = Math.floor(rnd() * W);
+    const y = Math.floor(rnd() * H * 0.75);
+    rect(x, y, 1, 1, rnd() < 0.35 ? '#f4f4f4' : '#94b0c2');
+    if (i % 7 === 0) p.sparks.push({ x, y, k: 'twinkle' });
+  }
+  // the huge moon
+  const mr = Math.round(Math.min(W, H) * 0.17);
+  const mx = Math.round(W * 0.72);
+  const my = Math.round(H * 0.2);
+  softGlow(p, mx, my, Math.round(mr * 2.6), '#c2d3df');
+  disc(p, mx, my, mr, '#e4ecf2');
+  disc(p, mx - Math.round(mr * 0.12), my - Math.round(mr * 0.1), Math.round(mr * 0.88), '#f4f4f4');
+  for (const [cx, cy, r] of [[-0.35, -0.2, 0.2], [0.3, 0.25, 0.16], [0.1, -0.45, 0.1], [-0.15, 0.45, 0.12], [0.45, -0.15, 0.08]])
+    disc(p, mx + cx * mr, my + cy * mr, Math.max(1, Math.round(r * mr)), '#c2d3df');
+  for (let i = 0; i < 4; i++) p.sparks.push({ x: Math.floor(rnd() * W * 0.7), y: Math.floor(rnd() * H * 0.3), k: 'shoot', w: 6, h: 1, dx: 34, dy: 11, d: 6 + i * 3.1, t: -i * 2.3 });
+  // far hills, then the crag the tower stands on
+  ridge(p, Math.round(H * 0.8), 4, '#1a1e3a', 0.04, 4);
+  const tx = Math.round(W * 0.3);
+  const cb = Math.round(H * 0.72);
+  const crag = (x: number) => cb + Math.round(Math.abs(x - tx) ** 1.25 * 0.12) + Math.round(Math.sin(x * 0.4) * 1.2);
+  for (let x = 0; x < W; x++) {
+    const y = crag(x);
+    rect(x, y, 1, H - y, '#1f2142');
+    rect(x, y, 1, 1, '#3b4466');
+  }
+  // the wizard's tower: stone, lit windows, a balcony with a telescope, a starry roof
+  const tw = Math.round(9 * s);
+  const tH = Math.round(Math.min(H * 0.5, 70 * s));
+  const tb = crag(tx) + 2;
+  const ttop = tb - tH;
+  for (let y = ttop; y < tb; y++) {
+    const w = tw + Math.round(((y - ttop) / tH) * 2 * s);
+    rect(tx - w, y, w * 2 + 1, 1, '#566c86');
+    rect(tx + w - Math.round(2 * s), y, Math.round(2 * s) + 1, 1, '#3b4466');
+    rect(tx - w, y, 1, 1, '#94b0c2');
+  }
+  for (let y = ttop + 3; y < tb; y += 4) for (let x = tx - tw + ((y >> 2) % 2) * 2; x < tx + tw; x += 4) rect(x, y, 1, 1, '#3b4466');
+  for (let y = ttop + Math.round(10 * s), i = 0; y < tb - 8; y += Math.round(12 * s), i++) {
+    const wx = tx - 1 + (i % 2 ? -Math.round(3 * s) : Math.round(2 * s));
+    rect(wx, y, 2, 3, '#ffcd75');
+    p.sparks.push({ x: wx, y, k: 'flicker', w: 2, h: 3, c: '#ffcd75', d: 5 + rnd() * 3 });
+  }
+  const dr = Math.max(1, Math.round(2 * s));
+  disc(p, tx, tb - Math.round(5 * s), dr, '#1a1c2c');
+  rect(tx - dr, tb - Math.round(5 * s), dr * 2 + 1, Math.round(5 * s), '#1a1c2c');
+  const bal = tw + Math.round(3 * s);
+  const balY = ttop + Math.round(4 * s);
+  rect(tx - bal, balY, bal * 2 + 1, 2, '#3b4466');
+  for (let x = tx - bal; x <= tx + bal; x += 2) rect(x, balY - 3, 1, 3, '#566c86');
+  rect(tx - bal, balY - 3, bal * 2 + 1, 1, '#566c86');
+  const ang = Math.atan2(my - balY, mx - tx);
+  const len = Math.round(16 * s);
+  const ts = tx + Math.round(tw * 0.3);
+  rect(ts, balY - 4, 1, 4, '#7a4b2a');
+  for (let i = 0; i < len; i++) rect(ts + Math.cos(ang) * i, balY - 4 + Math.sin(ang) * i, 2, 2, i < len - 2 ? '#d9b26c' : '#ffcd75');
+  const rh = Math.round(16 * s);
+  tri(p, tx, ttop - rh, bal, rh, '#3b5dc9');
+  for (let i = 2; i < rh; i += 3) rect(tx - Math.round(i * 0.35) + Math.floor(rnd() * Math.max(1, i * 0.7)), ttop - rh + i, 1, 1, '#ffcd75');
+  const st = ttop - rh - 2;
+  rect(tx - 1, st, 3, 1, '#ffcd75');
+  rect(tx, st - 1, 1, 3, '#ffcd75');
+  halo(p, tx, st, Math.round(5 * s), '#ffcd75', 2);
+  for (let i = 0; i < 8; i++) p.sparks.push({ x: tx - 12 + Math.floor(rnd() * 24), y: ttop - rh + Math.floor(rnd() * (rh + 20)), k: 'wander', c: i % 2 ? '#73eff7' : '#c08af0', d: 9 });
+  for (let i = 0; i < 3; i++) p.sparks.push({ x: -10, y: Math.round(H * (0.8 + i * 0.06)), k: 'haze', w: W + 20, h: Math.max(1, Math.round(3 * s)), c: '#94b0c2', d: 10 + i * 3 });
+}
+
+// ---------- Haunted Graveyard ----------
+// A bare tree: a trunk that keeps splitting into thinner branches (ang: pi/2 is straight up).
+function bare(p: P, x: number, y: number, len: number, ang: number, w: number, depth: number, c: string) {
+  for (let i = 0; i < len; i++) p.rect(x + Math.cos(ang) * i, y - Math.sin(ang) * i, w, 1, c);
+  if (depth === 0) return;
+  const ex = x + Math.cos(ang) * len;
+  const ey = y - Math.sin(ang) * len;
+  bare(p, ex, ey, len * 0.68, ang + 0.45 + p.rnd() * 0.35, Math.max(1, w - 1), depth - 1, c);
+  bare(p, ex, ey, len * 0.62, ang - 0.4 - p.rnd() * 0.35, Math.max(1, w - 1), depth - 1, c);
+}
+
+function graveyard(p: P) {
+  const { W, H, rnd, rect } = p;
+  const s = Math.min(1.6, Math.max(0.6, Math.min(W / 120, H / 150)));
+  const hz = Math.round(H * 0.6);
+  sky(p, ['#141a26', '#18222f', '#1d2c38', '#243a44'], 0, hz + 5);
+  for (let i = 0; i < (W * hz) / 200; i++) {
+    const x = Math.floor(rnd() * W);
+    const y = Math.floor(rnd() * hz * 0.6);
+    rect(x, y, 1, 1, '#94b0c2');
+    if (i % 6 === 0) p.sparks.push({ x, y, k: 'twinkle' });
+  }
+  // the big moon, a thin cloud across it, bats crossing
+  const mr = Math.round(Math.min(W, H) * 0.14);
+  const mx = Math.round(W * 0.64);
+  const my = Math.round(H * 0.17);
+  softGlow(p, mx, my, Math.round(mr * 3), '#e6f0b4');
+  disc(p, mx, my, mr, '#eef3c8');
+  for (const [cx, cy, r] of [[-0.3, -0.25, 0.2], [0.35, 0.1, 0.15], [-0.05, 0.4, 0.12]]) disc(p, mx + cx * mr, my + cy * mr, Math.max(1, Math.round(r * mr)), '#d3dca6');
+  p.ctx.globalAlpha = 0.7;
+  rect(mx - mr * 1.7, my + mr * 0.25, mr * 2.8, Math.max(1, Math.round(2 * s)), '#243a44');
+  rect(mx - mr * 1.1, my + mr * 0.25 + Math.max(1, Math.round(2 * s)), mr * 1.9, 1, '#243a44');
+  p.ctx.globalAlpha = 1;
+  for (let i = 0; i < 3; i++) flyer(p, BAT, '#0b0c14', W + 4, my - 4 + i * 5, -(W + 16), 11 + i * 4);
+  // the hill with its crypt
+  ridge(p, hz, 5, '#1a2a30', 0.03, 2);
+  const cx = Math.round(W * 0.5);
+  const cw = Math.round(22 * s);
+  const ch = Math.round(14 * s);
+  const cb = hz + 2;
+  const ph = Math.round(6 * s);
+  rect(cx - Math.round(cw / 2), cb - ch, cw, ch, '#3b4a5a');
+  rect(cx + Math.round(cw / 2) - 2, cb - ch, 2, ch, '#2b3644');
+  for (const dx of [-0.35, 0.35]) rect(cx + Math.round(dx * cw) - 1, cb - ch + 2, 2, ch - 2, '#4a5a6a');
+  tri(p, cx, cb - ch - ph, Math.round(cw / 2) + 2, ph, '#4a5a6a');
+  rect(cx - 2, cb - Math.round(9 * s), 5, Math.round(9 * s), '#0f151c');
+  disc(p, cx, cb - Math.round(9 * s), 2, '#0f151c');
+  rect(cx, cb - ch - ph - Math.round(6 * s), 1, Math.round(6 * s), '#94b0c2');
+  rect(cx - Math.round(2 * s), cb - ch - ph - Math.round(4 * s), Math.round(4 * s) + 1, 1, '#94b0c2');
+  // the ground and a path up to the crypt
+  const gy = hz + Math.round(6 * s);
+  ridge(p, gy, 2, '#16222a', 0.06, 5);
+  for (let y = gy + 3; y < H; y += 4) for (let x = (y * 5) % 9; x < W; x += 9) rect(x, y, 1, 2, '#1f3038');
+  for (let y = cb; y < H; y++) {
+    const w = 3 + (y - cb) * 0.25;
+    rect(cx - w / 2, y, w, 1, '#24343c');
+  }
+  // gravestones in rows, the far ones smaller: rounded, crosses and leaning slabs
+  const stone = (x: number, base: number, h: number, kind: number) => {
+    const w = Math.max(3, Math.round(h * 0.65));
+    if (kind === 1) {
+      const bar = Math.max(1, Math.round(w / 3));
+      rect(x + Math.floor(w / 2), base - h, bar, h, '#7b8fa8');
+      rect(x, base - h + Math.round(h * 0.25), w + bar - 1, bar, '#7b8fa8');
+      return;
+    }
+    const r = Math.floor(w / 2);
+    const tilt = kind === 2 ? 0.25 : 0;
+    for (let i = 0; i < h - r; i++) {
+      rect(x + Math.round(i * tilt), base - i, w, 1, '#566c86');
+      rect(x + w - 1 + Math.round(i * tilt), base - i, 1, 1, '#333c57');
+    }
+    disc(p, x + r + Math.round((h - r) * tilt), base - (h - r), r, '#566c86');
+    rect(x + 1 + Math.round((h - r) * 0.6 * tilt), base - Math.round((h - r) * 0.6), Math.max(1, w - 3), 1, '#333c57');
+    if (rnd() < 0.5) rect(x + Math.floor(rnd() * w), base - 1, 2, 1, '#257179');
+  };
+  for (let row = 0; row < 3; row++) {
+    const y = Math.round(gy + (H - gy) * (0.12 + row * 0.27));
+    const h = Math.round((5 + row * 3) * s);
+    const step = Math.round((14 + row * 6) * s);
+    for (let x = Math.floor(rnd() * step * 0.5); x < W - 2; x += step + Math.floor(rnd() * step * 0.4)) {
+      if (Math.abs(x - cx) < 6 * s + row * 3) continue; // keep the path clear
+      stone(x, y + Math.floor(rnd() * 3), h, Math.floor(rnd() * 3));
+    }
+  }
+  // bare trees at the edges, an owl in one of them
+  const lt = Math.round(Math.min(H * 0.28, 40 * s));
+  const la = Math.PI / 2 + 0.08;
+  const lx = Math.round(W * 0.08);
+  bare(p, lx, H, lt, la, Math.max(2, Math.round(3 * s)), 4, '#0f151c');
+  bare(p, Math.round(W * 0.93), H - Math.round(6 * s), Math.round(Math.min(H * 0.22, 32 * s)), Math.PI / 2 - 0.1, Math.max(2, Math.round(3 * s)), 4, '#0f151c');
+  const ox = Math.round(lx + Math.cos(la) * lt);
+  const oy = Math.round(H - Math.sin(la) * lt) + 2;
+  rect(ox - 2, oy, 5, 4, '#0f151c');
+  rect(ox - 1, oy + 1, 1, 1, '#ffcd75');
+  rect(ox + 1, oy + 1, 1, 1, '#ffcd75');
+  p.sparks.push({ x: ox - 1, y: oy + 1, k: 'blink', w: 3, h: 1, c: '#0f151c', d: 6 });
+  // a jack-o'-lantern by the path
+  const jx = cx + Math.round(10 * s);
+  const jy = H - Math.round(16 * s);
+  glowAt(p, jx, jy, 8, '#ef7d57');
+  blob(p, jx, jy, 4, 3, '#ef7d57');
+  rect(jx, jy - 5, 1, 2, '#38b764');
+  rect(jx - 2, jy - 1, 1, 1, '#ffcd75');
+  rect(jx + 2, jy - 1, 1, 1, '#ffcd75');
+  rect(jx - 1, jy + 1, 3, 1, '#ffcd75');
+  halo(p, jx, jy, 6, '#ef7d57', 1.6);
+  // the iron fence in front, open at the path
+  const fb = H - 1;
+  const fh = Math.round(12 * s);
+  const gap = Math.round(5 * s);
+  for (const [a, b] of [[0, cx - gap], [cx + gap, W]]) {
+    rect(a, fb - fh + 2, b - a, 1, '#0b0f14');
+    rect(a, fb - Math.round(fh * 0.35), b - a, 1, '#0b0f14');
+    for (let x = a + 1; x < b; x += Math.max(3, Math.round(4 * s))) {
+      rect(x, fb - fh, 1, fh + 1, '#0b0f14');
+      rect(x - 1, fb - fh + 1, 3, 1, '#0b0f14');
+      rect(x, fb - fh - 1, 1, 1, '#0b0f14');
+    }
+  }
+  // low fog, and wisps drifting between the stones
+  p.ctx.globalAlpha = 0.14;
+  for (let i = 0; i < 4; i++) {
+    const fy = gy + Math.round((H - gy) * (0.2 + i * 0.14));
+    const th = Math.max(1, Math.round((2 + (i % 2)) * s));
+    for (let x = 0; x < W; x++) rect(x, fy + Math.round(Math.sin(x * 0.07 + i * 1.7) * 2 + Math.sin(x * 0.19 + i) * 1), 1, th + Math.round(Math.sin(x * 0.05 + i * 2.3) + 1), '#94b0c2');
+  }
+  p.ctx.globalAlpha = 1;
+  for (let i = 0; i < 2; i++) p.sparks.push({ x: -10, y: gy + Math.round((H - gy) * (0.3 + i * 0.3)), k: 'haze', w: W + 20, h: Math.max(1, Math.round(3 * s)), c: '#94b0c2', d: 11 + i * 4 });
+  for (let i = 0, n = Math.max(4, Math.round(W / 25)); i < n; i++)
+    p.sparks.push({ x: Math.floor(rnd() * W), y: gy + Math.floor(rnd() * (H - gy) * 0.7), k: 'wander', c: i % 2 ? '#73eff7' : '#a7f070', d: 9 });
+}
+
+const PAINT: Record<Painted, (p: P) => void> = {
+  castle, dungeon, forest, hell, snow, harbor, grove, desert, aurora, lair, storm, isles,
+  shrine, mushroom, ruins, farm, festival, cavern, tower, graveyard,
+};
+
+// Sprites that move in place (a bobbing ship, the breathing dragon, turning sails) belong in a still picture;
+// ones that cross the screen or come and go don't.
+const PINNED: Kind[] = ['bob', 'breathe', 'sway', 'circle', 'spin', 'wave'];
+
+// A scene's still picture at W x H scene pixels, and the sparks that move over it. still: also draw the pinned
+// sprites into the picture, for a thumbnail that shows no sparks.
+function paint(scene: Painted, W: number, H: number, still = false) {
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
@@ -1020,8 +1860,42 @@ export function mountScene(el: HTMLElement, scene: Exclude<Bg, 'auto'>, px: numb
       ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
     },
   };
-  PAINT[scene](p);
-  el.style.backgroundImage = `url(${canvas.toDataURL()})`;
+  baking = still ? new Map() : undefined;
+  try {
+    PAINT[scene](p);
+    ctx.imageSmoothingEnabled = false;
+    if (baking) for (const sp of p.sparks) {
+      const img = sp.img && PINNED.includes(sp.k) ? baking.get(sp.img) : undefined;
+      if (img) ctx.drawImage(img, Math.round(sp.x), Math.round(sp.y), sp.w ?? img.width, sp.h ?? img.height);
+    }
+  } finally {
+    baking = undefined;
+  }
+  return { url: canvas.toDataURL(), sparks: p.sparks };
+}
+
+// A small still of each scene for the background picker: the same painter, with the sprites that stay put but no
+// other moving bits. Painted once.
+export const THUMB = { w: 96, h: 60 };
+const thumbs = new Map<Painted, string>();
+export function sceneThumb(scene: Painted): string {
+  let url = thumbs.get(scene);
+  if (!url) thumbs.set(scene, (url = paint(scene, THUMB.w, THUMB.h, true).url));
+  return url;
+}
+
+// Paints the scene into el (a fixed, full-screen layer) at px screen pixels per scene pixel.
+export function mountScene(el: HTMLElement, scene: Scene, px: number, strength: number, anim: boolean) {
+  el.innerHTML = '';
+  el.style.backgroundImage = '';
+  el.classList.toggle('still', !anim);
+  el.style.setProperty('--p', `${px}px`);
+  el.style.setProperty('--dim', String([0.7, 0.45, 0.2][strength - 1]));
+  if (scene === 'plain') return;
+  const W = Math.ceil(innerWidth / px);
+  const H = Math.ceil(innerHeight / px);
+  const p = paint(scene, W, H);
+  el.style.backgroundImage = `url(${p.url})`;
   el.style.backgroundSize = `${W * px}px ${H * px}px`;
   const r = seeded(11);
   el.innerHTML = p.sparks.map((s) => {

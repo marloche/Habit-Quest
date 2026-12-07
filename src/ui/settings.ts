@@ -1,6 +1,7 @@
 import { daysBetween } from '../logic/day';
 import type { State } from '../logic/types';
-import { BG_NAMES, BGS, DAY_FROM, display, NIGHT_FROM } from '../logic/scene';
+import { bgName, DAY_FROM, DAY_SCENES, display, NIGHT_FROM, NIGHT_SCENES, type Painted, type Scene } from '../logic/scene';
+import { tuneOf, TUNES, tuneScene, type TuneId } from '../logic/music';
 import { pctOf, type VolKey } from '../logic/volume';
 import { BACKUP_DAYS, backupAge } from '../store';
 import type { SyncStatus } from '../sync';
@@ -14,17 +15,57 @@ export function syncText(s: SyncStatus, now = Date.now()) {
   return `Synced ${min < 1 ? 'just now' : min < 60 ? `${min} min ago` : `${Math.floor(min / 60)} h ago`}.`;
 }
 
-export function settingsView(state: State, today: string, reducedMotion: boolean, sync: SyncStatus) {
+// What the settings screen shows of the live background and music: the scene on screen, a small still of each
+// scene, and the tune playing.
+export type SceneView = { shown: Scene; thumb: (s: Painted) => string; tune?: TuneId };
+
+export const tuneLabel = (id: TuneId) => `${tuneOf(id).name.toUpperCase()} (${bgName(tuneScene(id))})`;
+
+export function settingsView(state: State, today: string, reducedMotion: boolean, sync: SyncStatus, view: SceneView) {
   const { rolloverHour, muted, lastBackup } = state.settings;
   const age = lastBackup ? daysBetween(lastBackup, today) : undefined;
   const stale = (backupAge(state, today) ?? 0) > BACKUP_DAYS;
   const d = display(state.settings, reducedMotion);
-  const bgs = BGS.map((b) => `<button role="tab" data-action="bg" data-bg="${b}" aria-selected="${b === d.bg}">${BG_NAMES[b] ?? b.toUpperCase()}</button>`);
+  const mode = d.bg === 'auto' ? 'cycle' : d.bg === 'plain' ? 'plain' : 'one';
+  const tabs = <T,>(action: string, items: [T, string][], on: T) =>
+    items.map(([v, label]) => `<button role="tab" data-action="${action}" data-val="${v}" aria-selected="${v === on}">${label}</button>`).join('');
+  // CYCLE: a lit tile is in the cycle. ONE SCENE: the lit tile is the one shown.
+  const tile = (b: Painted) => {
+    const on = mode === 'cycle' ? !d.cycle.off.includes(b) : b === d.bg;
+    return `<button class="scene-tile" data-action="scene-tile" data-bg="${b}" aria-pressed="${on}"${b === view.shown ? ' data-now' : ''}><img src="${view.thumb(b)}" alt="">${bgName(b)}</button>`;
+  };
+  const tiles = mode === 'plain' ? '' : `
+    <p class="muted small">${mode === 'cycle' ? 'Tap a scene to put it in the cycle or take it out.' : 'Tap a scene to show it.'}</p>
+    <p class="muted small">DAY SCENES</p>
+    <div class="scene-tiles ${mode}">${DAY_SCENES.map(tile).join('')}</div>
+    <p class="muted small">NIGHT SCENES</p>
+    <div class="scene-tiles ${mode}">${NIGHT_SCENES.map(tile).join('')}</div>`;
+  const cycle = mode !== 'cycle' ? '' : `
+    <p class="muted small">NEW SCENE</p>
+    <div class="slot-tabs" role="tablist" aria-label="How often the scene changes">${tabs('cycle-every', [['open', 'EACH OPEN'], ['15m', '15 MIN'], ['hour', 'HOURLY'], ['day', 'DAILY']], d.cycle.every)}</div>
+    <p class="muted small">EACH OPEN: when you open the app, or come back after a minute away. DAILY: at ${DAY_FROM}:00.</p>
+    <p class="muted small">ORDER</p>
+    <div class="slot-tabs two" role="tablist" aria-label="Scene order">${tabs('cycle-order', [['order', 'IN ORDER'], ['shuffle', 'SHUFFLE']], d.cycle.shuffle ? 'shuffle' : 'order')}</div>
+    <label class="toggle"><input type="checkbox" data-setting="cycleDayNight" ${d.cycle.dayNight ? 'checked' : ''}> DAY &amp; NIGHT</label>
+    <p class="muted small">Day scenes from ${DAY_FROM}:00, night scenes from ${NIGHT_FROM}:00. If the cycle has none for that time, the others fill in.</p>`;
   const strengths = ['LOW', 'MEDIUM', 'HIGH'].map((s, i) => `<button role="tab" data-action="bg-strength" data-val="${i + 1}" aria-selected="${i + 1 === d.strength}">${s}</button>`);
   const vols = (key: VolKey, label: string) => {
     const p = pctOf(state.settings, key);
     return `<div class="vol"><input type="range" min="0" max="100" step="1" value="${p}" data-setting="${key}" aria-label="${label}" aria-valuetext="${p}%"><span class="vol-pct small">${p}%</span></div>`;
   };
+  const pick = state.settings.tune ?? 'scene';
+  const tuneMode = pick === 'scene' || pick === 'shuffle' ? pick : 'one';
+  const tuneHelp = {
+    scene: 'Each scene has two tunes that take turns. The music changes when the scene does.',
+    shuffle: `All ${TUNES.length} tunes in a random order, whatever the scene.`,
+    one: 'The tune you pick, on repeat.',
+  }[tuneMode];
+  const tuneList = [...DAY_SCENES, ...NIGHT_SCENES, 'plain' as const].map((b) => `<optgroup label="${bgName(b)}">${([1, 2] as const).map((n) => {
+    const id: TuneId = `${b}:${n}`;
+    return `<option value="${id}"${id === pick ? ' selected' : ''}>${esc(tuneOf(id).name.toUpperCase())}</option>`;
+  }).join('')}</optgroup>`).join('');
+  const playing = state.settings.music && view.tune ? `
+    <div class="now-playing"><p class="small">NOW PLAYING: <span data-now-tune>${esc(tuneLabel(view.tune))}</span></p>${tuneMode === 'one' ? '' : '<button class="btn small" data-action="next-tune">NEXT</button>'}</div>` : '';
   const hours = [0, 1, 2, 3, 4, 5, 6].map((h) => `<option value="${h}" ${h === rolloverHour ? 'selected' : ''}>${h === 0 ? '12' : h}:00 AM</option>`);
   return `
     <h2>SETUP</h2>
@@ -39,15 +80,18 @@ export function settingsView(state: State, today: string, reducedMotion: boolean
     ${vols('sfxPct', 'Sound effects volume')}
     <label class="toggle"><input type="checkbox" data-setting="music" ${state.settings.music ? 'checked' : ''}> MUSIC</label>
     ${vols('musicPct', 'Music volume')}
-    <p class="muted small">A chiptune for each background scene; it changes when the scene does.</p>
+    <p class="muted small">TUNES</p>
+    <div class="slot-tabs three" role="tablist" aria-label="Tunes">${tabs('tune-mode', [['scene', 'FOLLOW SCENE'], ['shuffle', 'SHUFFLE ALL'], ['one', 'ONE TUNE']], tuneMode)}</div>
+    ${tuneMode === 'one' ? `<label>TUNE<select data-setting="tune">${tuneList}</select></label>` : ''}
+    <p class="muted small">${tuneHelp}</p>${playing}
     <label class="toggle"><input type="checkbox" data-setting="ambience" ${state.settings.ambience ? 'checked' : ''}> AMBIENCE</label>
     ${vols('ambPct', 'Ambience volume')}
     <p class="muted small">Scene sounds: rain, waves, wind, fire, birds.</p>
     <p class="muted small">Music pauses while the app is hidden. On iPhone the silent switch mutes everything.</p>
     <h3>DISPLAY</h3>
     <p class="muted small">BACKGROUND</p>
-    <div class="slot-tabs three" role="tablist" aria-label="Background">${bgs.join('')}</div>
-    <p class="muted small">AUTO: a day scene from ${DAY_FROM}:00 and a night scene from ${NIGHT_FROM}:00, a different one each day.</p>
+    <div class="slot-tabs three" role="tablist" aria-label="Background">${tabs('bg-mode', [['cycle', 'CYCLE'], ['one', 'ONE SCENE'], ['plain', 'PLAIN']], mode)}</div>
+    ${cycle}${tiles}
     <p class="muted small">STRENGTH</p>
     <div class="slot-tabs three" role="tablist" aria-label="Background strength">${strengths.join('')}</div>
     <label class="toggle"><input type="checkbox" data-setting="bgAnim" ${d.anim ? 'checked' : ''}> ANIMATIONS</label>

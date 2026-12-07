@@ -1,5 +1,5 @@
 import { startAmbience, type Room } from './ambience';
-import type { Scene } from './logic/music';
+import type { Scene, TunePick } from './logic/music';
 import type { Settings } from './logic/types';
 import { gainOf } from './logic/volume';
 import { noise, startMusic, stopMusic } from './music';
@@ -61,7 +61,7 @@ export type Sound = keyof typeof SONGS;
 
 let ctx: AudioContext | undefined;
 let bus: { sfx: GainNode; music: GainNode; amb: GainNode } | undefined;
-export const audio = { muted: false, sfx: 1, music: false, musicGain: 0.7, ambience: false, ambGain: 0.7 };
+export const audio = { muted: false, sfx: 1, music: false, musicGain: 0.7, ambience: false, ambGain: 0.7, tune: 'scene' as TunePick };
 let scene: Scene = 'plain';
 let room: Room | undefined; // a place with its own sound (the Keep) replaces the scene's ambience while you're in it
 let amb: { scene: Room; stop: () => void } | undefined;
@@ -74,7 +74,7 @@ function sync() {
   bus.music.gain.setTargetAtTime(audio.musicGain, t, 0.05);
   bus.amb.gain.setTargetAtTime(audio.ambGain, t, 0.05);
   const shown = document.visibilityState === 'visible';
-  if (audio.music && shown) startMusic(ctx, bus.music, scene);
+  if (audio.music && shown) startMusic(ctx, bus.music, scene, audio.tune);
   else stopMusic(ctx);
   const want = room ?? scene;
   if (amb && (!audio.ambience || !shown || amb.scene !== want)) {
@@ -111,6 +111,7 @@ export function configureAudio(s: Settings) {
   audio.sfx = gainOf(s, 'sfxPct');
   audio.music = !!s.music;
   audio.musicGain = gainOf(s, 'musicPct');
+  audio.tune = s.tune ?? 'scene';
   audio.ambience = !!s.ambience;
   audio.ambGain = gainOf(s, 'ambPct');
   sync();

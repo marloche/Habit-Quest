@@ -111,6 +111,45 @@ const SCENES: Record<Room, (x: Ctx) => void> = {
     every(x, 15, 40, (t) => burst(x, 'lowpass', 180, t, rand(2.5, 4), 0.25));
   },
   isles: (x) => { wind(x, 0.02); birds(x); },
+  shrine: (x) => {
+    bed(x, 'bandpass', 2400, 0.006, { rate: 0.5, depth: 0.003 }, { rate: 0.3, depth: 600 }); // the pond's trickle
+    birds(x);
+    every(x, 5, 12, (t) => { // a wind chime
+      for (let i = 0; i < 3; i++) { const f = PENTA[Math.floor(Math.random() * PENTA.length)] * 2; chirp(x, 'sine', f, f * 0.998, t + i * rand(0.08, 0.2), 1.4, 0.005); }
+    });
+  },
+  mushroom: (x) => { wind(x, 0.006); birds(x); every(x, 6, 14, (t) => chirp(x, 'sine', 600, 1200, t, 0.25, 0.008)); },
+  ruins: (x) => {
+    bed(x, 'lowpass', 300, 0.035, { rate: 0.08, depth: 0.02 }); // deep water
+    every(x, 0.6, 3, (t) => { const f = rand(300, 700); chirp(x, 'sine', f, f * 2.2, t, 0.07, 0.012); }); // bubbles
+  },
+  farm: (x) => {
+    wind(x, 0.012);
+    birds(x);
+    every(x, 10, 25, (t) => { chirp(x, 'sawtooth', 620, 480, t, 0.22, 0.006); chirp(x, 'sawtooth', 600, 470, t + 0.35, 0.22, 0.005); }); // crows
+  },
+  festival: (x) => {
+    bed(x, 'bandpass', 600, 0.012, { rate: 0.2, depth: 0.006 }, { rate: 0.13, depth: 200 }); // the crowd
+    every(x, 6, 15, (t) => { // a firework: whistle, boom, crackle
+      chirp(x, 'sine', 400, 1800, t, 0.6, 0.004);
+      burst(x, 'lowpass', 400, t + 0.6, 1.2, 0.08);
+      for (let i = 0; i < 6; i++) burst(x, 'highpass', 3000, t + 0.8 + i * rand(0.05, 0.12), 0.03, 0.02);
+    });
+  },
+  cavern: (x) => {
+    bed(x, 'lowpass', 160, 0.025, { rate: 0.1, depth: 0.015 }); // the hum
+    every(x, 1.2, 4, (t) => { const f = rand(1400, 2200); chirp(x, 'sine', f, f * 0.55, t, 0.09, 0.02); }); // drips
+    every(x, 5, 11, (t) => { const f = PENTA[Math.floor(Math.random() * PENTA.length)] * 2; chirp(x, 'triangle', f, f * 0.999, t, 2, 0.004); }); // the crystals ring
+  },
+  tower: (x) => {
+    wind(x, 0.012);
+    every(x, 0.5, 1.2, (t) => { for (let i = 0; i < 3; i++) chirp(x, 'sine', 4800, 4700, t + i * 0.05, 0.03, 0.004); }); // crickets
+    every(x, 3, 7, (t) => { const f = PENTA[Math.floor(Math.random() * PENTA.length)] * 2; chirp(x, 'sine', f, f * 0.999, t, 1.8, 0.005); }); // starlight
+  },
+  graveyard: (x) => {
+    wind(x, 0.02);
+    every(x, 10, 25, (t) => { chirp(x, 'sine', 420, 380, t, 0.35, 0.02); chirp(x, 'sine', 400, 360, t + 0.5, 0.5, 0.018); }); // the owl
+  },
 };
 
 export function startAmbience(c: AudioContext, bus: AudioNode, scene: Room): () => void {

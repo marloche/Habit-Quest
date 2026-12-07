@@ -3,7 +3,8 @@ import { emptyWardrobe, fixWorn, SLOTS } from './logic/items';
 import { FOCUS_MAX } from './logic/focus';
 import { ENTRIES_MAX, ENTRY_MAX, JOURNAL_MAX, STAMP } from './logic/journal';
 import { CORE, PARTS, validName } from './logic/look';
-import { BGS } from './logic/scene';
+import { TUNES } from './logic/music';
+import { BGS, DAY_SCENES, EVERY, NIGHT_SCENES } from './logic/scene';
 import { ABOUT_MAX, AMOUNT_MAX, CHAPTERS_MAX, EPIC_COLORS, GUARDIANS, NAME_MAX, NOTE_MAX, UNIT_MAX, WHY_MAX } from './logic/epic';
 import type { Settings, State } from './logic/types';
 
@@ -91,8 +92,11 @@ export function parseState(text: string): State {
     (x.v < 3 || validWardrobe(x.wardrobe)) && (x.v < 4 || validJournal(x.journal)) && (x.v < 5 || validFocus(x.focus)) &&
     (x.v < 6 || (Array.isArray(x.epics) && x.epics.every(validEpic))) &&
     s && isInt(s.rolloverHour, 0, 23) && typeof s.muted === 'boolean' && optional(s.lastBackup, isDay) &&
-    [s.wakeLock, s.bgAnim, s.bossArt, s.music, s.ambience].every((b) => optional(b, (v) => typeof v === 'boolean')) &&
+    [s.wakeLock, s.bgAnim, s.bossArt, s.music, s.ambience, s.cycleShuffle, s.cycleDayNight].every((b) => optional(b, (v) => typeof v === 'boolean')) &&
     optional(s.bg, (b) => (BGS as unknown[]).includes(b)) && optional(s.bgStrength, (n) => isInt(n, 1, 3)) &&
+    optional(s.cycleOff, (l) => Array.isArray(l) && l.every((b) => ([...DAY_SCENES, ...NIGHT_SCENES] as unknown[]).includes(b))) &&
+    optional(s.cycleEvery, (e) => (EVERY as unknown[]).includes(e)) &&
+    optional(s.tune, (v) => v === 'scene' || v === 'shuffle' || (TUNES as unknown[]).includes(v)) &&
     optional(s.sfxVol, (n) => isInt(n, 1, 3)) && optional(s.musicVol, (n) => isInt(n, 1, 3)) && optional(s.ambVol, (n) => isInt(n, 1, 3)) &&
     [s.sfxPct, s.musicPct, s.ambPct].every((p) => optional(p, (n) => isInt(n, 0, 100))) &&
     optional(x.lastOpened, isDay) && optional(x.look, validLook) &&

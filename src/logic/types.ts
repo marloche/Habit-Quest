@@ -21,13 +21,24 @@ export type Mark = 'full' | 'tiny';
 export type Log = Record<string, Record<string, Mark>>; // day key -> habit id -> mark
 
 export type Bg = 'auto' | 'castle' | 'dungeon' | 'forest' | 'hell' | 'plain'
-  | 'snow' | 'harbor' | 'grove' | 'desert' | 'aurora' | 'lair' | 'storm' | 'isles';
+  | 'snow' | 'harbor' | 'grove' | 'desert' | 'aurora' | 'lair' | 'storm' | 'isles'
+  | 'shrine' | 'mushroom' | 'ruins' | 'farm' | 'festival' | 'cavern' | 'tower' | 'graveyard';
+
+// A scene's first or second tune, e.g. 'castle:2'. ONE TUNE saves it: only ever add, never rename.
+export type TuneId = `${Exclude<Bg, 'auto'>}:${1 | 2}`;
+
+// How often the scene cycle moves on: each time the app opens, or every 15 minutes, hour or day.
+export type Every = 'open' | '15m' | 'hour' | 'day';
 
 // Display fields are optional; scene.ts fills in the defaults.
 export type Settings = {
   rolloverHour: number; muted: boolean; lastBackup?: string; wakeLock?: boolean;
   bg?: Bg; bgStrength?: number; bgAnim?: boolean; bossArt?: boolean;
+  // The CYCLE background (bg 'auto'): scenes taken out of it, how often it changes, shuffled or in order, and whether
+  // day scenes keep to the day and night scenes to the night.
+  cycleOff?: Exclude<Bg, 'auto' | 'plain'>[]; cycleEvery?: Every; cycleShuffle?: boolean; cycleDayNight?: boolean;
   music?: boolean; ambience?: boolean;
+  tune?: 'scene' | 'shuffle' | TuneId; // TUNES: FOLLOW SCENE (the default), SHUFFLE ALL, or one tune on repeat
   sfxPct?: number; musicPct?: number; ambPct?: number; // volume sliders, 0-100
   sfxVol?: number; musicVol?: number; ambVol?: number; // the old LOW / MEDIUM / HIGH (1-3); a slider replaces it once moved
 };

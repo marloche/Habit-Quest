@@ -11,10 +11,12 @@ import { clock, FOCUS_MAX, focusedMinutes, isOver, MINUTE, parseTimer, timeLeft,
 import { clockOf, dropEntry, editEntry, ENTRIES_MAX, ENTRY_MAX, JOURNAL_GOLD, JOURNAL_MAX, pageId, pages, sealEntry, stamp } from './logic/journal';
 import { journalView, type Draft, type KeepUi } from './ui/journal';
 import { petOf } from './sprites';
-import type { Bg, Chapter, Epic, EpicBy, Look, LookPart, Mark, Mood, Schedule, Settings, State } from './logic/types';
+import type { Chapter, Every, TuneId, Epic, EpicBy, Look, LookPart, Mark, Mood, Schedule, Settings, State } from './logic/types';
 import type { VolKey } from './logic/volume';
-import { display, sceneFor } from './logic/scene';
-import { mountScene } from './scenes';
+import { cyclePool, DAY_FROM, DAY_SCENES, display, NIGHT_FROM, NIGHT_SCENES, sceneFor, tickOf, type Painted, type Scene } from './logic/scene';
+import { mountScene, sceneThumb } from './scenes';
+import { musicPlaying, skipTune } from './music';
+import { TUNES } from './logic/music';
 import { CLASSIC, cleanName, PRESETS, randomLook } from './logic/look';
 import { afterSave, BACKUP_DAYS, KEY, backupAge, exportFile, fresh, load, newId, parseState, save } from './store';
 import { connect, disconnect, initSync, noteSave, replaceToken, syncNow, syncStatus } from './sync';
@@ -24,7 +26,7 @@ import { heroView, type HeroUi } from './ui/hero';
 import { newTiers, TIER_GOLD, trophyAt } from './logic/achievements';
 import { nav, type NavTab } from './ui/html';
 import { questView } from './ui/quest';
-import { settingsView, syncText } from './ui/settings';
+import { settingsView, syncText, tuneLabel } from './ui/settings';
 import { statsView } from './ui/stats';
 import { picks, suggestView, type SuggestUi } from './ui/suggest';
 import { EPIC_IDEAS, epicFromIdea, GOALS, goalsFromText, IDEAS, ideaToHabit, type Budget } from './logic/suggest';
@@ -71,6 +73,7 @@ function render() {
   const sc = (scored = score(state, t));
   hs = heroOf(state, sc, t);
   announceTiers();
+  applyScene();
   const views: Record<Tab, () => string> = {
     quest: () => questView(state, sc, hs, t, new Date(), { arming, lateTouched, timer, stopping, filter: questFilter }),
     calendar: () => calendarView(state, sc, t, { month: calMonth, day: calDay, mood: calMood, arming }),
@@ -81,7 +84,7 @@ function render() {
     form: () => formView(state.habits.find((h) => h.id === editingId)),
     suggest: () => suggestView(state, sugg),
     stats: () => statsView(state, sc, hs, t),
-    settings: () => settingsView(state, t, reducedMotion.matches, syncStatus()),
+    settings: () => settingsView(state, t, reducedMotion.matches, syncStatus(), { shown: shownScene, thumb: sceneThumb, tune: musicPlaying() }),
     epics: () => epicsView(state, t, epicUi, sc.level, wornIds(state.wardrobe, hs.trophies), state.look),
     'epic-form': () => epicFormView(epicDraft, state.habits, !state.epics.some((e) => e.id === epicDraft?.id), epicAddQuest),
     'epic-ideas': () => epicIdeasView(),
@@ -92,7 +95,6 @@ function render() {
   document.body.classList.toggle('keep-on', tab === 'journal');
   setRoom(tab === 'journal' ? 'keep' : undefined); // the Keep has its own room sound
   restore();
-  applyScene();
 }
 
 // A redraw replaces every element. This puts back what it would otherwise drop: keyboard focus on the button you just
@@ -121,26 +123,97 @@ function hold() {
   };
 }
 
-// The background layer, repainted only when the scene, screen size or a display setting changes (AUTO flips on a render).
+// The background layer, repainted only when the scene, screen size or a display setting changes. The CYCLE moves on
+// by the clock (re-checked each minute and on every render) or by opens.
 const bgLayer = document.createElement('div');
 bgLayer.id = 'bg';
+bgLayer.className = 'bg';
 bgLayer.setAttribute('aria-hidden', 'true');
 document.body.prepend(bgLayer);
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+// EACH OPEN counts opens on this device: a launch, or coming back after a minute away.
+const OPENS_KEY = 'habit-quest-opens';
+let opens = 0;
+try {
+  opens = Number(localStorage.getItem(OPENS_KEY)) || 0;
+} catch { /* storage blocked: count from 0 */ }
+function countOpen() {
+  opens++;
+  try {
+    localStorage.setItem(OPENS_KEY, String(opens));
+  } catch { /* still counts for this visit */ }
+}
+countOpen();
 let sceneKey = '';
+let shownScene: Scene = 'plain'; // on screen now; the settings tiles mark it NOW
+// The scene on screen stays until the cycle's next change, so editing the cycle never jumps away from it (unless it
+// was taken out of the cycle). Switching to CYCLE keeps the picture too.
+let held: { scene: Scene; tick: number; every: Every } | undefined;
 function applyScene() {
   const d = display(state.settings, reducedMotion.matches);
   const now = new Date();
-  const scene = sceneFor(d.bg, now.getHours(), Math.floor((now.getTime() - now.getTimezoneOffset() * 60000) / 864e5));
+  const hour = now.getHours();
+  const tick = tickOf(d.cycle.every, now.getTime() - now.getTimezoneOffset() * 60000, opens);
+  let scene = sceneFor(d.bg, d.cycle, hour, tick);
+  const keep = held && (held.tick === tick || held.every !== d.cycle.every) && (cyclePool(d.cycle, hour) as Scene[]).includes(held.scene);
+  if (d.bg === 'auto' && keep) scene = held!.scene;
+  held = { scene, tick, every: d.cycle.every };
   setScene(scene); // music follows the scene
   const px = innerWidth < 700 ? 3 : 5;
   const key = [scene, px, Math.ceil(innerWidth / px), Math.ceil(innerHeight / px), d.strength, d.anim].join();
   if (key === sceneKey) return;
+  if (sceneKey && scene !== shownScene && d.anim) fadeOld();
   sceneKey = key;
+  shownScene = scene;
   document.body.classList.toggle('scened', scene !== 'plain');
   document.body.classList.toggle('still', !d.anim); // the ANIMATIONS switch: background, bosses, pets, trophy shine
   mountScene(bgLayer, scene, px, d.strength, d.anim);
 }
+// A copy of the old scene sits on top of the new one and fades away.
+function fadeOld() {
+  const old = bgLayer.cloneNode(true) as HTMLElement;
+  old.removeAttribute('id');
+  old.classList.add('bg-out');
+  bgLayer.after(old);
+  requestAnimationFrame(() => requestAnimationFrame(() => old.classList.add('gone')));
+  setTimeout(() => old.remove(), 1700);
+}
+// CYCLE, ONE SCENE (starting from the scene on screen, so the picture stays) or PLAIN.
+function setBgMode(mode: string) {
+  const h = new Date().getHours();
+  const first = h >= DAY_FROM && h < NIGHT_FROM ? DAY_SCENES[0] : NIGHT_SCENES[0];
+  state.settings.bg = mode === 'cycle' ? 'auto' : mode === 'plain' ? 'plain' : shownScene === 'plain' ? first : shownScene;
+  commit();
+}
+// In CYCLE a tile puts its scene in the cycle or takes it out (one always stays); in ONE SCENE it shows that scene.
+function tapSceneTile(b: Painted) {
+  const s = state.settings;
+  if ((s.bg ?? 'auto') !== 'auto') {
+    s.bg = b;
+    return commit();
+  }
+  const off = new Set(s.cycleOff ?? []);
+  if (off.has(b)) off.delete(b);
+  else if ([...DAY_SCENES, ...NIGHT_SCENES].every((x) => x === b || off.has(x))) return toast('Keep at least one scene in the cycle.');
+  else off.add(b);
+  s.cycleOff = [...off];
+  commit();
+}
+// TUNES: FOLLOW SCENE, SHUFFLE ALL, or ONE TUNE (starting on the tune playing, so the music carries on).
+function setTuneMode(mode: string) {
+  const s = state.settings;
+  const kept = s.tune && s.tune !== 'scene' && s.tune !== 'shuffle' ? s.tune : undefined;
+  s.tune = mode === 'one' ? musicPlaying() ?? kept ?? `${shownScene}:1` : mode === 'shuffle' ? 'shuffle' : 'scene';
+  configureAudio(s);
+  commit();
+}
+// NOW PLAYING keeps up when one tune ends and the next begins.
+document.addEventListener('tune', () => {
+  const el = document.querySelector('[data-now-tune]');
+  const id = musicPlaying();
+  if (el && id) el.textContent = tuneLabel(id);
+  else if (tab === 'settings') render();
+});
 let resizing = 0;
 addEventListener('resize', () => {
   clearTimeout(resizing);
@@ -1160,7 +1233,12 @@ app.addEventListener('click', (e) => {
     case 'preset': return setLook(PRESETS[Number(el.dataset.preset)].look);
     case 'look': return setLook({ ...(state.look ?? CLASSIC), [el.dataset.part as LookPart]: Number(el.dataset.val) });
     case 'look-random': return setLook(randomLook());
-    case 'bg': state.settings.bg = el.dataset.bg as Bg; return commit();
+    case 'bg-mode': return setBgMode(el.dataset.val!);
+    case 'scene-tile': return tapSceneTile(el.dataset.bg as Painted);
+    case 'cycle-every': state.settings.cycleEvery = el.dataset.val as Every; return commit();
+    case 'cycle-order': state.settings.cycleShuffle = el.dataset.val === 'shuffle'; return commit();
+    case 'tune-mode': return setTuneMode(el.dataset.val!);
+    case 'next-tune': return skipTune();
     case 'bg-strength': state.settings.bgStrength = Number(el.dataset.val); return commit();
     case 'open-chest': return openChest(el.dataset.chest!);
     case 'epic-open': return openEpic(id);
@@ -1278,8 +1356,9 @@ app.addEventListener('change', (e) => {
     return;
   }
   if (t.dataset.setting === 'sfx') state.settings.muted = !t.checked;
+  if (t.dataset.setting === 'tune' && (TUNES as string[]).includes(t.value)) state.settings.tune = t.value as TuneId;
   if (t.dataset.setting === 'music' || t.dataset.setting === 'ambience') state.settings[t.dataset.setting] = t.checked;
-  if (t.dataset.setting === 'bgAnim' || t.dataset.setting === 'bossArt') state.settings[t.dataset.setting] = t.checked;
+  if (t.dataset.setting === 'bgAnim' || t.dataset.setting === 'bossArt' || t.dataset.setting === 'cycleDayNight') state.settings[t.dataset.setting] = t.checked;
   if (t.dataset.setting === 'wakeLock') {
     if (t.checked) state.settings.wakeLock = true;
     else delete state.settings.wakeLock;
@@ -1391,13 +1470,20 @@ if (seenBuild !== __BUILD__) {
 setInterval(() => {
   checkNewDay();
   if (tab === 'quest') render(); // time-based UI, e.g. the yesterday window closing
+  else applyScene(); // the scene cycle moves on by the clock
 }, 60_000);
+let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
   void syncWake();
-  if (document.visibilityState !== 'visible') return;
+  if (document.visibilityState !== 'visible') {
+    hiddenAt = Date.now();
+    return;
+  }
+  if (hiddenAt && Date.now() - hiddenAt >= 60_000) countOpen(); // EACH OPEN: back after a minute away
   checkNewDay();
   warnRisk();
   tickFocus();
+  applyScene();
 });
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {}); // app still works online without it
