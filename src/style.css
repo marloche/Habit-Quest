@@ -798,6 +798,22 @@ body.scened .keep :is(h3, p, label, .empty) { text-shadow: none; }
 .keep .kentry em { display: block; font-family: Georgia, serif; font-size: 12px; line-height: 1.35; color: #2a170b; overflow-wrap: anywhere; }
 .keep .kentry svg { flex: none; margin-top: 2px; filter: sepia(.5); }
 .keep .kempty { margin: 24px 0; font-family: Georgia, serif; font-style: italic; font-size: 14px; line-height: 1.5; text-align: center; color: var(--ink2); }
+/* Archive finder: LIST / BY MOOD / SEARCH tabs inked on the page, a row of faces, a search line, gold highlights. */
+.keep .ktabs { display: flex; gap: 4px; flex: none; margin-bottom: 6px; border-bottom: 1px solid rgba(90,58,30,.45); }
+.keep .ktab { flex: 1; min-height: 32px; padding: 0 2px; border: 0; background: none; font: inherit; font-size: 7px; color: var(--ink2); cursor: pointer; border-bottom: 3px solid transparent; }
+.keep .ktab.on { color: #7a1f22; border-bottom-color: #7a1f22; }
+.keep .ktab:focus-visible { outline: 2px dashed var(--ink2); outline-offset: -2px; }
+.keep .kfaces { display: flex; justify-content: space-between; flex: none; margin-bottom: 4px; }
+.keep .kfaces .kmood { opacity: .85; }
+.keep .kfaces .kmood.on { opacity: 1; }
+.keep .ksearch { display: block; flex: none; margin-bottom: 4px; }
+.keep .ksearch input { width: 100%; min-height: 34px; padding: 4px 2px; border: 0; border-bottom: 1px dashed rgba(90,58,30,.6); border-radius: 0; background: none; box-shadow: none;
+  font-family: Georgia, 'Times New Roman', serif; font-style: italic; font-size: 16px; color: #2a170b; }
+.keep .ksearch input::placeholder { color: rgba(90,58,30,.5); }
+.keep .ksearch input:focus-visible { outline: 2px dashed rgba(90,58,30,.6); outline-offset: 2px; }
+.keep .khit { background: rgba(217,164,65,.55); color: inherit; border-radius: 2px; box-shadow: 0 0 0 1px rgba(167,122,40,.5); }
+.keep .kotd { padding-bottom: 2px; margin-bottom: 4px; border-bottom: 2px double rgba(122,31,34,.5); }
+.keep .kotd .kentry .kt { font-size: 6px; }
 
 /* Controls: brass plates and a red wax seal, on the desk under the book. */
 .keep .keep-ctl { position: relative; z-index: 4; display: flex; gap: 6px; justify-content: center; align-items: center; flex: none; width: 100%; max-width: 580px; min-height: 48px; }

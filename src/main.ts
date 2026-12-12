@@ -8,8 +8,8 @@ import { dragRow, isDragging } from './drag';
 import { BOSS_GOLD, chestLoot, heroOf, type HeroState } from './logic/hero';
 import { buyBlock, itemById, wornIds } from './logic/items';
 import { clock, FOCUS_MAX, focusedMinutes, isOver, MINUTE, parseTimer, timeLeft, type Timer } from './logic/focus';
-import { clockOf, dropEntry, editEntry, ENTRIES_MAX, ENTRY_MAX, JOURNAL_GOLD, JOURNAL_MAX, pageId, pages, sealEntry, stamp } from './logic/journal';
-import { journalView, type Draft, type KeepUi } from './ui/journal';
+import { clockOf, dropEntry, editEntry, ENTRIES_MAX, ENTRY_MAX, findPages, JOURNAL_GOLD, JOURNAL_MAX, pageId, pages, sealEntry, stamp } from './logic/journal';
+import { archiveParts, findOf, journalView, shelf, type Draft, type KeepFind, type KeepUi } from './ui/journal';
 import { petOf } from './sprites';
 import type { Chapter, Every, TuneId, Epic, EpicBy, Look, LookPart, Mark, Mood, Schedule, Settings, State } from './logic/types';
 import type { VolKey } from './logic/volume';
@@ -60,6 +60,7 @@ let keepArm: string | undefined; // page id waiting for a second DELETE tap
 let keepArmTimer: ReturnType<typeof setTimeout>;
 let keepFx: KeepUi['fx']; // seal stamp or page turn, played on the next render only
 let keepOpened = ''; // when the blank page was opened: its time stamp once you start writing
+let keepFind: KeepFind = { tab: 'list', q: '' }; // the archive's tab and pick, kept while the app is open
 configureAudio(state.settings);
 
 const today = () => dayKey(new Date(), state.settings.rolloverHour);
@@ -77,7 +78,7 @@ function render() {
   const views: Record<Tab, () => string> = {
     quest: () => questView(state, sc, hs, t, new Date(), { arming, lateTouched, timer, stopping, filter: questFilter }),
     calendar: () => calendarView(state, sc, t, { month: calMonth, day: calDay, mood: calMood, arming }),
-    journal: () => journalView(state, t, { view: keepView, draft: draftOr(t), reading: keepReading, arming: keepArm, fx: keepFx },
+    journal: () => journalView(state, t, { view: keepView, draft: draftOr(t), reading: keepReading, arming: keepArm, fx: keepFx, find: keepFind },
       { now: new Date(), pet: petOf(wornIds(state.wardrobe, hs.trophies)) }),
     hero: () => heroView(state, sc, hs, { view: heroTab, slot: shopSlot, buying }),
     edit: () => editListView(state.habits),
@@ -685,7 +686,7 @@ function readPage(id: string, fx?: KeepUi['fx']) {
 }
 
 function turnPage(dir: number) {
-  const ps = pages(state.journal, today());
+  const ps = shelf(state, today(), keepFind, keepReading);
   const i = ps.findIndex((p) => pageId(p) === keepReading);
   const next = ps[i + dir];
   if (!next) return;
@@ -724,14 +725,15 @@ function deletePage(id: string) {
     return render();
   }
   keepArm = undefined;
-  const ps = pages(state.journal, today());
+  const ps = shelf(state, today(), keepFind, id);
   const i = ps.findIndex((x) => pageId(x) === id);
+  const filtered = ps.length < pages(state.journal, today()).length;
   const p = ps[i];
   if (!p) return render();
   const day = state.journal[p.day];
   if (p.entry) state.journal[p.day] = dropEntry(day, p.entry.id);
   else delete day.text;
-  const after = pages(state.journal, today());
+  const after = filtered ? findPages(pages(state.journal, today()), findOf(keepFind)) : pages(state.journal, today());
   const next = after[Math.min(i, after.length - 1)];
   keepReading = next && pageId(next);
   if (!next) keepView = 'archive';
@@ -1193,6 +1195,16 @@ app.addEventListener('click', (e) => {
       render();
       return document.getElementById('keep-text')?.focus();
     case 'keep-read': return readPage(el.dataset.page!);
+    case 'keep-tab':
+      keepFind = { ...keepFind, tab: el.dataset.tab as KeepFind['tab'] };
+      render();
+      if (keepFind.tab === 'search') document.getElementById('keep-q')?.focus();
+      return;
+    case 'keep-find-mood': {
+      const m = Number(el.dataset.mood) as Mood;
+      keepFind = { ...keepFind, mood: keepFind.mood === m ? undefined : m }; // tap the lit face again for none
+      return render();
+    }
     case 'keep-turn': return turnPage(Number(el.dataset.dir));
     case 'keep-edit': return editPage(el.dataset.page!);
     case 'keep-cancel': return cancelEdit();
@@ -1343,7 +1355,18 @@ app.addEventListener('input', (e) => {
   const t = e.target as HTMLInputElement;
   if (t.type === 'range' && t.dataset.setting) slideVolume(t);
   if (t.dataset.keep) typeKeep(t);
+  if (t.dataset.keepFind) findKeep(t.value);
 });
+
+// SEARCH redraws only the count and the results, so the search box keeps focus and the phone keeps its keyboard.
+function findKeep(q: string) {
+  keepFind = { ...keepFind, q };
+  const parts = archiveParts(state, today(), keepFind);
+  const count = app.querySelector('.kcount');
+  const list = app.querySelector('.kresults');
+  if (count) count.innerHTML = parts.count;
+  if (list) list.innerHTML = parts.list;
+}
 
 app.addEventListener('change', (e) => {
   const t = e.target as HTMLInputElement;

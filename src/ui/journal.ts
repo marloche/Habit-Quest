@@ -1,7 +1,7 @@
 import { weekdayName } from '../logic/day';
-import { byMonth, clockOf, ENTRY_MAX, JOURNAL_MAX, MOODS, pageId, pages, type Page } from '../logic/journal';
+import { byMonth, clockOf, ENTRY_MAX, findPages, JOURNAL_MAX, marks, MOODS, onThisDay, pageId, pages, snippet, type Find, type Page } from '../logic/journal';
 import { rainy, skyOf, type Sky } from '../logic/keep';
-import type { State } from '../logic/types';
+import type { Mood, State } from '../logic/types';
 import { moodFace, svg } from '../sprites';
 import { petButton } from './hero';
 import { esc } from './html';
@@ -10,7 +10,19 @@ import { esc } from './html';
 // view: write (a fresh page, or an entry being edited), archive (every page by month), read (one page, turn to the next).
 // draft: the unsealed page, kept per device in its own key so a reload or a sync never loses it.
 export type Draft = { day: string; at: string; text: string; word?: string; id?: string };
-export type KeepUi = { view: 'write' | 'archive' | 'read'; draft: Draft; reading?: string; arming?: string; fx?: 'seal' | 'next' | 'prev' };
+// find: the archive's tab (LIST, BY MOOD or SEARCH) and its pick. Reading from a tab turns pages through its results only.
+export type KeepFind = { tab: 'list' | 'mood' | 'search'; mood?: Mood; q: string };
+export type KeepUi = { view: 'write' | 'archive' | 'read'; draft: Draft; reading?: string; arming?: string; fx?: 'seal' | 'next' | 'prev'; find: KeepFind };
+
+export const findOf = (f: KeepFind): Find => (f.tab === 'mood' ? { mood: f.mood } : f.tab === 'search' ? { q: f.q } : {});
+
+// The pages the reader turns through: the tab's results, or every page if the one open isn't among them
+// (opened from ON THIS DAY, or edited so it no longer matches).
+export function shelf(state: State, today: string, f: KeepFind, id?: string) {
+  const all = pages(state.journal, today);
+  const hits = findPages(all, findOf(f));
+  return hits.some((p) => pageId(p) === id) ? hits : all;
+}
 
 const MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const monthName = (d: string) => MONTH[Number(d.slice(5, 7)) - 1];
@@ -189,40 +201,70 @@ function writeView(state: State, ui: KeepUi) {
   return room(sub, left + right + '<div class="ribbon" aria-hidden="true"></div>', controls);
 }
 
-const snippet = (t: string) => {
-  const s = t.replace(/\s+/g, ' ').trim();
-  return s.length > 70 ? `${s.slice(0, 70)}…` : s;
-};
+// Text with the search matches marked in gold.
+const marked = (text: string, q?: string) => marks(text, q).map(([t, hit]) => (hit ? `<mark class="khit">${esc(t)}</mark>` : esc(t))).join('');
 
-function archiveView(state: State, today: string) {
-  const ps = pages(state.journal, today);
-  const months = byMonth(ps);
-  const first = ps.at(-1)?.day;
-  const left = leftPage(`
-    <div class="kdate">${ps.length}<small>${ps.length === 1 ? 'page' : 'pages'}</small></div>
-    ${first ? `<div class="ktime">SINCE ${monthName(first).slice(0, 3).toUpperCase()} ${first.slice(0, 4)}</div>` : ''}${FLOURISH}`);
-  const list = months.map(([m, items]) => `
-    <h3 class="kmonth">${monthName(`${m}-01`)}${m.slice(0, 4) === today.slice(0, 4) ? '' : ` ${m.slice(0, 4)}`}</h3>
-    <ul class="kentries">${items.map((p) => `
+const entryRow = (p: Page, q?: string, label?: string) => `
       <li><button class="kentry" data-action="keep-read" data-page="${esc(pageId(p))}">
         <span class="kd">${Number(p.day.slice(8))}</span>
-        <span class="kt">${p.entry ? clockOf(p.entry.at) : 'THE DAY IN A WORD'}<em>${esc(snippet(p.entry?.text ?? p.word ?? ''))}</em></span>
-        ${moodFace(p.mood, 12)}</button></li>`).join('')}</ul>`).join('');
-  const right = rightPage(list || '<p class="kempty">No pages yet.<br>The book waits for its first entry.</p>', 'scroll');
-  return room(`ARCHIVE · ${ps.length} ${ps.length === 1 ? 'PAGE' : 'PAGES'}`, left + right, brass('keep-write', 'NEW PAGE', 'Write a new entry'));
+        <span class="kt">${label ?? (p.entry ? clockOf(p.entry.at) : 'THE DAY IN A WORD')}<em>${marked(snippet(p.entry?.text ?? p.word ?? '', q), q)}</em></span>
+        ${moodFace(p.mood, 12)}</button></li>`;
+
+// The archive's count (left page) and list (right page). SEARCH redraws just these two while you type,
+// so the search box keeps its keyboard.
+export function archiveParts(state: State, today: string, f: KeepFind) {
+  const all = pages(state.journal, today);
+  const find = findOf(f);
+  const ps = findPages(all, find);
+  const filtered = !!(find.mood || find.q?.trim());
+  const noun = filtered ? (ps.length === 1 ? 'match' : 'matches') : ps.length === 1 ? 'page' : 'pages';
+  const first = all.at(-1)?.day;
+  const count = `<div class="kdate">${ps.length}<small>${noun}</small></div>
+    ${filtered ? `<div class="ktime">OF ${all.length}</div>` : first ? `<div class="ktime">SINCE ${monthName(first).slice(0, 3).toUpperCase()} ${first.slice(0, 4)}</div>` : ''}`;
+  const otd = f.tab === 'list' ? onThisDay(all, today) : [];
+  const ago = otd.length ? `
+    <div class="kotd"><h3 class="kmonth">On this day</h3><ul class="kentries">${otd.flatMap((o) => o.pages.map((p) => entryRow(p, undefined, `${o.ago}${p.entry ? ` · ${clockOf(p.entry.at)}` : ''}`))).join('')}</ul></div>` : '';
+  const list = byMonth(ps).map(([m, items]) => `
+    <h3 class="kmonth">${monthName(`${m}-01`)}${m.slice(0, 4) === today.slice(0, 4) ? '' : ` ${m.slice(0, 4)}`}</h3>
+    <ul class="kentries">${items.map((p) => entryRow(p, find.q)).join('')}</ul>`).join('');
+  const picking = f.tab === 'mood' && !f.mood;
+  const empty = !all.length ? 'No pages yet.<br>The book waits for its first entry.'
+    : picking ? 'Pick a face to see those days.'
+    : find.q?.trim() ? `Nothing found for “${esc(find.q.trim())}”.`
+    : f.tab === 'mood' ? `No ${MOODS[f.mood! - 1].toLowerCase()} days yet.` : '';
+  const body = picking ? '' : list;
+  return { count, list: ago + (body || `<p class="kempty">${empty}</p>`), total: all.length };
+}
+
+const TABS = [['list', 'LIST'], ['mood', 'BY MOOD'], ['search', 'SEARCH']] as const;
+
+function archiveView(state: State, today: string, f: KeepFind) {
+  const parts = archiveParts(state, today, f);
+  const tabs = `<div class="ktabs" role="group" aria-label="Show">${TABS.map(([k, label]) =>
+    `<button class="ktab${f.tab === k ? ' on' : ''}" data-action="keep-tab" data-tab="${k}" aria-pressed="${f.tab === k}">${label}</button>`).join('')}</div>`;
+  const pick = f.tab === 'mood'
+    ? `<div class="kfaces" role="group" aria-label="Mood">${MOODS.map((name, i) => `<button class="kmood${f.mood === i + 1 ? ' on' : ''}" data-action="keep-find-mood" data-mood="${i + 1}" aria-pressed="${f.mood === i + 1}" aria-label="${name.toLowerCase()} days">${moodFace(i + 1, 18)}</button>`).join('')}</div>`
+    : f.tab === 'search'
+      ? `<label class="ksearch"><span class="sr-only">Search the pages</span><input id="keep-q" type="search" data-keep-find="q" value="${esc(f.q)}" placeholder="search the pages" autocomplete="off" enterkeyhint="search"></label>`
+      : '';
+  const left = leftPage(`<div class="kcount">${parts.count}</div>${FLOURISH}`);
+  const right = rightPage(`${parts.total ? tabs + pick : ''}<div class="kresults">${parts.list}</div>`, 'scroll');
+  return room(`ARCHIVE · ${parts.total} ${parts.total === 1 ? 'PAGE' : 'PAGES'}`, left + right, brass('keep-write', 'NEW PAGE', 'Write a new entry'));
 }
 
 function readView(state: State, today: string, ui: KeepUi) {
-  const ps = pages(state.journal, today);
+  const ps = shelf(state, today, ui.find, ui.reading);
   const i = ps.findIndex((p) => pageId(p) === ui.reading);
   const p: Page | undefined = ps[i];
-  if (!p) return archiveView(state, today);
+  if (!p) return archiveView(state, today, ui.find);
+  const q = ui.find.tab === 'search' ? ui.find.q : undefined;
+  const all = pages(state.journal, today).length;
   const left = leftPage(`${dated(p.day, p.entry ? clockOf(p.entry.at) : '')}${moodColumn(p.day, p.mood, false)}`);
   // The first letter is a red illuminated capital (CSS ::first-letter, so the text reads as one word).
-  const body = p.entry ? esc(p.entry.text) : '<span class="muted-ink">No entry this day; only its word.</span>';
+  const body = p.entry ? marked(p.entry.text, q) : '<span class="muted-ink">No entry this day; only its word.</span>';
   const turn = ui.fx === 'next' || ui.fx === 'prev' ? `<div class="turn paper ${ui.fx}" aria-hidden="true"></div>` : '';
   const right = rightPage(`
-    ${p.word ? `<div class="kword read"><small>THE DAY IN A WORD</small>${esc(p.word)}</div>` : ''}
+    ${p.word ? `<div class="kword read"><small>THE DAY IN A WORD</small>${marked(p.word, q)}</div>` : ''}
     <div class="lines read${p.entry ? ' illum' : ''}" tabindex="0" role="region" aria-label="Entry">${body}</div>${turn}`, 'scroll');
   const id = pageId(p);
   const armed = ui.arming === id;
@@ -232,12 +274,13 @@ function readView(state: State, today: string, ui: KeepUi) {
     ${brass('keep-edit', 'EDIT', p.entry ? 'Edit this entry' : 'Edit the day’s word', `data-page="${esc(id)}"`)}
     ${brass('keep-delete', armed ? 'SURE?' : 'DELETE', armed ? 'Tap again to delete' : p.entry ? 'Delete this entry' : 'Delete the day’s word', `data-page="${esc(id)}"${armed ? ' data-armed="1"' : ''}`)}
     ${brass('keep-turn', '▶', 'Older page', `data-dir="1" ${i < ps.length - 1 ? '' : 'disabled'}`)}`;
-  return room(`${weekdayName(p.day).slice(0, 3)} ${Number(p.day.slice(8))} ${monthName(p.day).slice(0, 3).toUpperCase()} · READING`, left + right, controls);
+  const of = ps.length < all ? ` · ${i + 1} OF ${ps.length}` : '';
+  return room(`${weekdayName(p.day).slice(0, 3)} ${Number(p.day.slice(8))} ${monthName(p.day).slice(0, 3).toUpperCase()} · READING${of}`, left + right, controls);
 }
 
 export function journalView(state: State, today: string, ui: KeepUi, room: KeepEnv) {
   env = { sky: skyOf(room.now.getHours()), rain: rainy(room.now), pet: room.pet };
-  if (ui.view === 'archive') return archiveView(state, today);
+  if (ui.view === 'archive') return archiveView(state, today, ui.find);
   if (ui.view === 'read') return readView(state, today, ui);
   return writeView(state, ui);
 }

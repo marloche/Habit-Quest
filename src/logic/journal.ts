@@ -86,6 +86,70 @@ export function pages(j: Journal, today: string): Page[] {
 
 export const pageId = (p: Page) => p.entry?.id ?? `day:${p.day}`;
 
+// What the archive shows: every page, one mood (BY MOOD), or pages whose word or entry holds some text (SEARCH).
+export type Find = { mood?: Mood; q?: string };
+
+const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const matcher = (q?: string) => {
+  const t = q?.trim();
+  return t ? new RegExp(escRe(t), 'gi') : undefined;
+};
+
+// The pages that fit, newest first. Case is ignored; blank search text finds everything.
+export function findPages(ps: Page[], f: Find): Page[] {
+  const re = matcher(f.q);
+  return ps.filter((p) => {
+    if (f.mood && p.mood !== f.mood) return false;
+    if (!re) return true;
+    re.lastIndex = 0;
+    if (re.test(p.word ?? '')) return true;
+    re.lastIndex = 0;
+    return re.test(p.entry?.text ?? '');
+  });
+}
+
+// Splits text into runs; true marks a run that matches the search (for the gold highlight).
+export function marks(text: string, q?: string): [string, boolean][] {
+  const re = matcher(q);
+  if (!re) return text ? [[text, false]] : [];
+  const out: [string, boolean][] = [];
+  let at = 0;
+  for (const m of text.matchAll(re)) {
+    if (m.index > at) out.push([text.slice(at, m.index), false]);
+    out.push([m[0], true]);
+    at = m.index + m[0].length;
+  }
+  if (at < text.length) out.push([text.slice(at), false]);
+  return out;
+}
+
+// A one-line preview of up to `len` characters. With a search, it starts near the first match so the match shows.
+export function snippet(text: string, q?: string, len = 70) {
+  const s = text.replace(/\s+/g, ' ').trim();
+  if (s.length <= len) return s;
+  const re = matcher(q);
+  const hit = re ? s.search(re) : -1;
+  const from = hit > len - 25 ? Math.min(hit - 20, s.length - len) : 0;
+  return `${from > 0 ? '…' : ''}${s.slice(from, from + len)}…`;
+}
+
+// On this day: pages from the same date a month ago, and from every earlier year. A date that month doesn't have
+// (31 March has no 31 February) finds nothing.
+export function onThisDay(ps: Page[], today: string): { ago: string; day: string; pages: Page[] }[] {
+  const [y, m, d] = today.split('-').map(Number);
+  const back = new Date(y, m - 2, d);
+  const monthAgo = back.getDate() === d ? `${back.getFullYear()}-${pad(back.getMonth() + 1)}-${pad(d)}` : undefined;
+  const out: { ago: string; day: string; pages: Page[] }[] = [];
+  const add = (ago: string, day: string) => {
+    const hits = ps.filter((p) => p.day === day);
+    if (hits.length) out.push({ ago, day, pages: hits });
+  };
+  if (monthAgo) add('A MONTH AGO', monthAgo);
+  const years = [...new Set(ps.map((p) => Number(p.day.slice(0, 4))))].filter((x) => x < y).sort((a, b) => b - a);
+  for (const yr of years) add(y - yr === 1 ? 'A YEAR AGO' : `${y - yr} YEARS AGO`, `${yr}${today.slice(4)}`);
+  return out;
+}
+
 // Pages grouped by month ('YYYY-MM'), keeping newest-first order.
 export function byMonth(ps: Page[]): [string, Page[]][] {
   const out: [string, Page[]][] = [];
