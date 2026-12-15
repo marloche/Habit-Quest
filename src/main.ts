@@ -3,7 +3,7 @@ import { configureAudio, foley, hasSound, setRoom, setScene, sfx, unlock } from 
 import { banner, floatText, hearts, shake, toast } from './fx';
 import { addDays, addMonths, dayKey, isEvening, rolloverMovesBack, weekStart } from './logic/day';
 import { atRisk, isActive, isDue, score, type Score } from './logic/score';
-import { reorder } from './logic/order';
+import { reorder, reorderAmong } from './logic/order';
 import { dragRow, isDragging } from './drag';
 import { BOSS_GOLD, chestLoot, heroOf, type HeroState } from './logic/hero';
 import { buyBlock, itemById, wornIds } from './logic/items';
@@ -21,7 +21,7 @@ import { CLASSIC, cleanName, PRESETS, randomLook } from './logic/look';
 import { afterSave, BACKUP_DAYS, KEY, backupAge, exportFile, fresh, load, newId, parseState, save } from './store';
 import { connect, disconnect, initSync, noteSave, replaceToken, syncNow, syncStatus } from './sync';
 import { calendarView } from './ui/calendar';
-import { editListView, formView } from './ui/edit';
+import { editListView, editShown, formView } from './ui/edit';
 import { heroView, type HeroUi } from './ui/hero';
 import { newTiers, TIER_GOLD, trophyAt } from './logic/achievements';
 import { nav, type NavTab } from './ui/html';
@@ -81,7 +81,7 @@ function render() {
     journal: () => journalView(state, t, { view: keepView, draft: draftOr(t), reading: keepReading, arming: keepArm, fx: keepFx, find: keepFind },
       { now: new Date(), pet: petOf(wornIds(state.wardrobe, hs.trophies)) }),
     hero: () => heroView(state, sc, hs, { view: heroTab, slot: shopSlot, buying }),
-    edit: () => editListView(state.habits),
+    edit: () => editListView(state.habits, editFilter),
     form: () => formView(state.habits.find((h) => h.id === editingId)),
     suggest: () => suggestView(state, sugg),
     stats: () => statsView(state, sc, hs, t),
@@ -357,6 +357,16 @@ const lateTouched = new Set<string>();
 const FILTER_KEY = 'habit-quest-filter';
 let questFilter = '';
 try { questFilter = localStorage.getItem(FILTER_KEY) ?? ''; } catch { /* private mode: start on ALL */ }
+// EDIT QUESTS keeps its own icon pick, so filtering one screen never changes the other.
+const EDIT_FILTER_KEY = 'habit-quest-edit-filter';
+let editFilter = '';
+try { editFilter = localStorage.getItem(EDIT_FILTER_KEY) ?? ''; } catch { /* private mode: start on ALL */ }
+function setEditFilter(icon: string) {
+  editFilter = editFilter === icon ? '' : icon;
+  try { localStorage.setItem(EDIT_FILTER_KEY, editFilter); } catch { /* still works for this visit */ }
+  render();
+}
+
 function setFilter(icon: string) {
   questFilter = questFilter === icon ? '' : icon; // tapping the active chip again goes back to ALL
   try { localStorage.setItem(FILTER_KEY, questFilter); } catch { /* still works for this visit */ }
@@ -451,8 +461,9 @@ function mark(id: string, m: Mark, d = today()) {
 
 // Your order is your priority: it orders the QUEST list (within to-do, rest day and done) and sets the 1-9 keys.
 // `to` is a place on EDIT QUESTS. The moved row flashes gold where it lands and scrolls into view.
-function moveQuest(id: string, to: number, focus = false) {
-  const next = reorder(state.habits, id, to);
+function moveQuest(id: string, to: number, focus = false, top = false) {
+  const shown = editShown(state.habits, editFilter).shown.map((h) => h.id);
+  const next = top ? reorder(state.habits, id, 0) : reorderAmong(state.habits, id, to, shown); // to: a place among the rows on screen
   if (next === state.habits) return render(); // nothing moved; a drop still redraws what it held still
   state.habits = next;
   sfx('tap');
@@ -567,7 +578,7 @@ function setMood(d: string, mood: Mood) {
   if (cur?.mood === mood) {
     // A day with pages in the Keep keeps its mood: clearing it would take the pages with it.
     if (cur.entries?.length) return toast('This day has pages in the JOURNAL, so its mood stays. Pick another face to change it.');
-    if (cur.text && !confirm('Clear this day’s mood and its word?')) return;
+    if (cur.text && !confirm('Clear this dayâ€™s mood and its word?')) return;
     delete state.journal[d];
     commit();
     return sfx('undo');
@@ -653,7 +664,7 @@ function sealKeep() {
       writeDraft(undefined);
       commit();
       foley('seal');
-      return toast('The day’s word is kept.');
+      return toast('The dayâ€™s word is kept.');
     }
     return toast('The page is blank. Write a few words first.');
   }
@@ -1161,7 +1172,7 @@ async function importFile(input: HTMLInputElement) {
 }
 
 // Quiet clicks for taps that only move around; the ones that change your save have their own sounds.
-const TAPS = new Set(['q-filter', 'cal-month','cal-day', 'cal-view', 'slot', 'hero-view', 'epic-list', 'epic-open', 'epic-new', 'epic-edit', 'epic-idea',
+const TAPS = new Set(['q-filter', 'e-filter', 'cal-month','cal-day', 'cal-view', 'slot', 'hero-view', 'epic-list', 'epic-open', 'epic-new', 'epic-edit', 'epic-idea',
   'new', 'edit-habit', 'sugg-show', 'sugg-back', 'sugg-toggle', 'goal', 'budget', 'bg', 'bg-strength', 'preset', 'look', 'look-random',
   'focus-stop', 'focus-keep', 'badge', 'suggest', 'keep-edit', 'keep-cancel', 'open-journal', 'ch-more']);
 const PAGES = new Set(['keep-archive', 'keep-write', 'keep-read']); // moving around the book rustles a page
@@ -1178,9 +1189,10 @@ app.addEventListener('click', (e) => {
     case 'mark': return mark(id, el.dataset.mark as Mark, el.dataset.day);
     case 'tab': return go(el.dataset.tab as Tab);
     case 'q-filter': return setFilter(el.dataset.icon ?? '');
+    case 'e-filter': return setEditFilter(el.dataset.icon ?? '');
     case 'new': editingId = undefined; return go('form');
     case 'edit-habit': editingId = id; return go('form');
-    case 'to-top': return moveQuest(id, 0, e.detail === 0); // detail 0: pressed from the keyboard
+    case 'to-top': return moveQuest(id, 0, e.detail === 0, true); // detail 0: pressed from the keyboard
     case 'archive': return archive(id);
     case 'export': return void doExport();
     case 'cal-month': calMonth = addMonths(calMonth, Number(el.dataset.dir)); return render();

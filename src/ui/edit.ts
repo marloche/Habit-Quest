@@ -1,4 +1,5 @@
 import { FOCUS_MAX } from '../logic/focus';
+import { byIcon, iconsInUse } from '../logic/filter';
 import { inEditList } from '../logic/order';
 import type { Habit } from '../logic/types';
 import { ICON_LABEL, ICONS, icon, svg } from '../sprites';
@@ -8,20 +9,38 @@ const DAYS: [number, string][] = [[1, 'M'], [2, 'T'], [3, 'W'], [4, 'T'], [5, 'F
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const GRIP = svg(['ss.ss', 'ss.ss', '.....', 'ss.ss', 'ss.ss', '.....', 'ss.ss', 'ss.ss'], 16); // six dots
 
+// The edit list's icon filter: its own pick, apart from the QUEST tab's. Chips show once two or more icons are in use.
+export function editShown(habits: Habit[], pick: string) {
+  const all = habits.filter(inEditList);
+  const used = iconsInUse(all);
+  return { all, used, ...byIcon(all, used.length > 1 ? pick : '') };
+}
+
 // Your order is your priority: hold a grip and drag, or TOP. Plans live in the calendar, so they aren't listed.
-export function editListView(habits: Habit[]) {
-  const active = habits.filter(inEditList);
+// Filtered, a drag moves a quest among the shown ones only; TOP still sends it to the very top.
+export function editListView(habits: Habit[], pick = '') {
+  const { all, used, shown: active, hidden, active: on } = editShown(habits, pick);
+  const chip = (ic: string, label: string, inner: string) =>
+    `<button class="f-chip" data-action="e-filter" data-icon="${ic}" aria-pressed="${on === ic}" aria-label="${label}">${inner}</button>`;
+  const chips = used.length > 1
+    ? `<div class="f-chips" role="group" aria-label="Show quests to edit by icon">${chip('', 'Show all quests', 'ALL')}${used.map((ic) => chip(ic, `Show only ${ICON_LABEL[ic] ?? ic} quests`, icon(ic, 20))).join('')}</div>`
+    : '';
+  const hiddenLine = hidden.length
+    ? `<p class="f-hidden small muted">${hidden.length} more hidden <button class="btn small ghost" data-action="e-filter" data-icon="">SHOW ALL</button></p>`
+    : '';
   const rows = active.map((h, i) => `
     <li class="edit-row">
       <button class="grip" type="button" data-grip data-id="${h.id}" aria-label="Move ${esc(h.name)}, place ${i + 1} of ${active.length}. Drag, or use the arrow keys; Home for the top.">${GRIP}</button>
       <span class="q-icon">${icon(h.icon, 24)}</span>
       <span class="q-name">${esc(h.name)}</span>
-      <button class="btn small ghost" data-action="to-top" data-id="${h.id}" aria-label="Move ${esc(h.name)} to the top" ${i === 0 ? 'disabled' : ''}>TOP</button>
+      <button class="btn small ghost" data-action="to-top" data-id="${h.id}" aria-label="Move ${esc(h.name)} to the top" ${all[0] === h ? 'disabled' : ''}>TOP</button>
       <button class="btn small" data-action="edit-habit" data-id="${h.id}">EDIT</button>
     </li>`);
   return `
     <h2>EDIT QUESTS</h2>
+    ${chips}
     <ul class="edit-list">${rows.join('')}</ul>
+    ${hiddenLine}
     <button class="btn wide" data-action="new">+ NEW QUEST</button>
     <button class="btn wide blue" data-action="suggest">+ SUGGEST QUESTS</button>
     <button class="btn wide ghost" data-action="tab" data-tab="quest">DONE</button>`;

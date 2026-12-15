@@ -6,7 +6,7 @@ import { JOURNAL_GOLD, MOODS } from '../logic/journal';
 import type { Habit, State } from '../logic/types';
 import { bossBar, goldText, petButton } from './hero';
 import { clock, timeLeft, type Timer } from '../logic/focus';
-import { COIN, FLAME, hero, HOURGLASS, icon, moodFace, petOf, svg, titleOf } from '../sprites';
+import { ICON_LABEL, COIN, FLAME, hero, HOURGLASS, icon, moodFace, petOf, svg, titleOf } from '../sprites';
 import { CHECK, esc } from './html';
 import { epicStrip, epicTags } from './epic';
 import { byIcon, iconsInUse } from '../logic/filter';
@@ -103,7 +103,7 @@ export function questView(state: State, sc: Score, hs: HeroState, today: string,
   const chip = (ic: string, label: string, inner: string) =>
     `<button class="f-chip" data-action="q-filter" data-icon="${ic}" aria-pressed="${active === ic}" aria-label="${label}">${inner}</button>`;
   const chips = used.length > 1
-    ? `<div class="f-chips" role="group" aria-label="Show quests by icon">${chip('', 'Show all quests', 'ALL')}${used.map((ic) => chip(ic, `Show only ${ic} quests`, icon(ic, 20))).join('')}</div>`
+    ? `<div class="f-chips" role="group" aria-label="Show quests by icon">${chip('', 'Show all quests', 'ALL')}${used.map((ic) => chip(ic, `Show only ${ICON_LABEL[ic] ?? ic} quests`, icon(ic, 20))).join('')}</div>`
     : '';
   const toDo = hidden.filter((h) => !state.log[today]?.[h.id] && isDue(h, today)).length;
   const hiddenLine = hidden.length

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { reorder } from './order';
+import { reorder, reorderAmong } from './order';
 import type { Habit } from './types';
 
 const q = (id: string, extra: Partial<Habit> = {}): Habit => ({ id, name: id, icon: 'star', schedule: { kind: 'daily' }, created: '2026-11-16', ...extra });
@@ -25,5 +25,22 @@ describe('quest order', () => {
     expect(reorder(list, 'a', 0)).toBe(list);
     expect(reorder(list, 'nope', 0)).toBe(list);
     expect(reorder(list, 'x', 0)).toBe(list); // an archived quest isn't in the shown list
+  });
+});
+
+describe('quest order inside a filter', () => {
+  // Filter shows a, c, d (b is hidden by the filter; x and p are hidden from EDIT QUESTS anyway).
+  const shown = ['a', 'c', 'd'];
+  it('moves among the shown quests and leaves the hidden ones where they were', () => {
+    expect(ids(reorderAmong(list, 'd', 0, shown))).toEqual(['d', 'x', 'a', 'p', 'b', 'c']);
+    expect(ids(reorderAmong(list, 'a', 1, shown))).toEqual(['b', 'x', 'c', 'p', 'a', 'd']);
+    expect(ids(reorderAmong(list, 'a', 2, shown))).toEqual(['b', 'x', 'c', 'p', 'd', 'a']);
+    expect(ids(reorderAmong(list, 'd', 1, shown))).toEqual(['a', 'x', 'd', 'p', 'b', 'c']); // just after a, so b stays below it
+  });
+  it('matches reorder() when every quest is shown, and ignores no-moves and hidden ids', () => {
+    const all = ['a', 'b', 'c', 'd'];
+    for (const id of all) for (let to = 0; to < 4; to++) expect(ids(reorderAmong(list, id, to, all))).toEqual(ids(reorder(list, id, to)));
+    expect(reorderAmong(list, 'c', 1, shown)).toBe(list);
+    expect(reorderAmong(list, 'b', 0, shown)).toBe(list);
   });
 });
