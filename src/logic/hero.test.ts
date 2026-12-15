@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addDays } from './day';
-import { BOSS_GOLD, BOSS_HP, BOSS_WEEKS, BOSSES, bossName, bossOf, bossShare, chestLoot, heroOf, woundStage } from './hero';
+import { BOSS_GOLD, BOSS_HP, BOSS_WEEKS, BOSSES, bossName, bossOf, bossShare, EASY_FROM, chestLoot, heroOf, woundStage } from './hero';
 import { expected, isActive } from './score';
 import { TRACKS } from './achievements';
 import { buyBlock, emptyWardrobe, fixWorn, itemById, ITEMS, wornIds } from './items';
@@ -10,7 +10,7 @@ import { ITEM32, PET, PETS32 } from '../art32';
 import { ELITE_PALS, LADDER, wounded } from '../bosses';
 import type { Habit, Log, Mark, State } from './types';
 
-const MON = '2026-11-02';
+const MON = '2025-11-03'; // before EASY_FROM, so these fights run on the old rules
 const daily: Habit = { id: 'h', name: 'h', icon: 'star', schedule: { kind: 'daily' }, created: MON };
 const state = (log: Log, wardrobe = emptyWardrobe()): State => ({ v: 6, settings: { rolloverHour: 4, muted: false }, habits: [daily], log, wardrobe, journal: {}, focus: {}, epics: [] });
 
@@ -152,9 +152,21 @@ describe('weekly boss', () => {
         expect(share, `${want} checks, ${beaten} beaten`).toBeLessThanOrEqual(0.8);
       }
     }
-    expect(bossShare(0)).toBe(0.65);
-    expect(bossShare(10)).toBe(0.75);
-    expect(bossShare(500)).toBe(0.75);
+    expect(bossShare(0, MON)).toBe(0.65);
+    expect(bossShare(10, MON)).toBe(0.75);
+    expect(bossShare(500, MON)).toBe(0.75);
+  });
+  it('is easier for fights from EASY_FROM on, leaving older fights as they were', () => {
+    expect(bossShare(0, EASY_FROM)).toBe(0.55);
+    expect(bossShare(10, EASY_FROM)).toBe(0.65);
+    expect(bossShare(500, EASY_FROM)).toBe(0.65);
+    const easy = (n: number, from = EASY_FROM) => Object.fromEntries(Array.from({ length: n }, (_, i) => [addDays(from, i), { h: 'full' as Mark }]));
+    expect(bossOf([daily], easy(4), EASY_FROM, addDays(EASY_FROM, 6))!.won).toBe(true); // 4 of 7, was 5
+    expect(bossOf([daily], easy(3), EASY_FROM, addDays(EASY_FROM, 6))!.won).toBe(false);
+    const tiny = Object.fromEntries(Array.from({ length: 5 }, (_, i) => [addDays(EASY_FROM, i), { h: 'tiny' as Mark }]));
+    expect(bossOf([daily], tiny, EASY_FROM, addDays(EASY_FROM, 6))!.won).toBe(false); // 5 tiny = 3.75 hits of 4
+    expect(bossOf([daily], { ...tiny, [addDays(EASY_FROM, 5)]: { h: 'tiny' } }, EASY_FROM, addDays(EASY_FROM, 6))!.won).toBe(true);
+    expect(bossOf([daily], easy(4, addDays(EASY_FROM, -7)), addDays(EASY_FROM, -7), addDays(EASY_FROM, -1))!.won).toBe(false); // old week: no shift
   });
   it('gives the last three bosses longer fights, a month at most, elite laps too', () => {
     expect(BOSS_WEEKS.length).toBe(BOSSES.length);

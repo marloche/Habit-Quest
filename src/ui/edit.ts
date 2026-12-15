@@ -1,7 +1,7 @@
 import { FOCUS_MAX } from '../logic/focus';
 import { inEditList } from '../logic/order';
 import type { Habit } from '../logic/types';
-import { ICONS, icon, svg } from '../sprites';
+import { ICON_LABEL, ICONS, icon, svg } from '../sprites';
 import { esc } from './html';
 
 const DAYS: [number, string][] = [[1, 'M'], [2, 'T'], [3, 'W'], [4, 'T'], [5, 'F'], [6, 'S'], [0, 'S']];
@@ -35,7 +35,7 @@ export function formView(h?: Habit) {
   const every = s.kind === 'weekly' ? s.every ?? 1 : 1;
   const keep = every > 1; // an existing multi-week quest can keep the blocks it already lines up on
   const icons = Object.keys(ICONS).map((name) => `
-    <label class="icon-pick"><input type="radio" name="icon" value="${name}" ${(h?.icon ?? 'sword') === name ? 'checked' : ''} aria-label="${name}">${icon(name, 32)}</label>`);
+    <label class="icon-pick"><input type="radio" name="icon" value="${name}" ${(h?.icon ?? 'sword') === name ? 'checked' : ''} aria-label="${ICON_LABEL[name] ?? name}">${icon(name, 32)}</label>`);
   return `
     <h2>${h ? 'EDIT QUEST' : 'NEW QUEST'}</h2>
     <form class="habit-form">

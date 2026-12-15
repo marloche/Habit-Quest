@@ -13,6 +13,9 @@ export const PAL: Record<string, string> = {
 
 export const COIN = ['..yyyy..', '.yyoyyy.', 'yyyoyyyy', 'yyyoyyyy', 'yyyoyyyy', 'yyyoyyyy', '.yyoyyy.', '..yyyy..'];
 
+// What VoiceOver reads for an icon whose saved id no longer matches its art.
+export const ICON_LABEL: Record<string, string> = { apple: 'bread' };
+
 export const ICONS: Record<string, string[]> = {
   sword: ['......ws', '.....wsS', '....wsS.', '.y.wsS..', '..ySS...', '..ry....', '.r..y...', 'r.......'],
   book: ['........', '.bbbbbb.', '.bwwwwb.', '.bwkkwb.', '.bwwwwb.', '.bwkkwb.', '.bbbbbb.', '........'],
@@ -23,7 +26,7 @@ export const ICONS: Record<string, string[]> = {
   leaf: ['.....gg.', '...gggg.', '..gggGg.', '.ggGgg..', '.gGggg..', '.Gggg...', 'G.......', '........'],
   dumbbell: ['........', 'SS....SS', 'SS....SS', 'SSssssSS', 'SS....SS', 'SS....SS', '........', '........'],
   pen: ['.....www', '....wwsw', '....wsw.', '...wsw..', '..ks....', '.nkn....', 'nbbbn...', 'nnnnn...'], // a quill in an ink pot, so it can't pass for the sword
-  apple: ['....g...', '...g....', '.rrrrr..', 'rrwrrrr.', 'rwrrrrr.', 'rrrrrrr.', 'rrrrrrr.', '.rr.rr..'],
+  apple: ['..eeee..', '.effffe.', 'effffffe', 'effffwfe', '.effffe.', '.effffe.', '.effffe.', '.eeeeee.'], // a slice of bread; the id stays 'apple' because quests save it
   coin: COIN,
   monke: ['..EEEE..', '.EeeeeE.', 'feeffeef', 'fekffkef', '.effffe.', '.eufufe.', '..fkkf..', '...ff...'], // calisthenics: ears out, a grin
   lotus: ['...vv...', '..vuuv..', 'v.vuuv.v', 'vvuuuuvv', '.vuuuuv.', '..vvvv..', 'gGggggGg', '.gggggg.'], // meditation

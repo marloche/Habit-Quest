@@ -7,11 +7,17 @@ import { epicGold } from './epic';
 import type { Habit, Log, Mark, State, Wardrobe } from './types';
 
 // Weekly boss: each boss has its own HP, and your hits scale so it falls once you've done a fair share of the week's
-// expected checks: 65% for the first boss, rising 1% per win to 75%. Few quests hit hard, many hit lighter, and a few
+// expected checks: 55% for the first boss, rising 1% per win to 65%. Few quests hit hard, many hit lighter, and a few
 // misses still win at any quest count. Losing costs nothing.
-export const bossShare = (beaten: number) => Math.min(0.75, 0.65 + 0.01 * beaten);
+// Eased on 2026-12-14: fights starting before EASY_FROM keep the old rules (65% to 75%, tiny hits 0.5), so past wins,
+// gold and the ladder don't shift. Fights from that Monday on use the easier numbers.
+export const EASY_FROM = '2026-12-14';
+export const bossShare = (beaten: number, week = EASY_FROM) =>
+  week < EASY_FROM ? Math.min(0.75, 0.65 + 0.01 * beaten) : Math.min(0.65, 0.55 + 0.01 * beaten);
 export const BOSS_GOLD = 50;
-export const BOSS_HITS: Record<Mark, number> = { full: 1, tiny: 0.5 };
+export const BOSS_HITS: Record<Mark, number> = { full: 1, tiny: 0.75 };
+const OLD_HITS: Record<Mark, number> = { full: 1, tiny: 0.5 };
+export const bossHits = (week: string) => (week < EASY_FROM ? OLD_HITS : BOSS_HITS);
 // The ladder: each win brings the next, meaner boss; a lost week brings the same one back for a rematch.
 // After the last, the ladder repeats as ELITE laps (art recolored in the UI), each lap half again as tough.
 export const BOSSES = ['Slime', 'Cave Rat', 'Bat Swarm', 'Skeleton', 'Goblin Raider', 'Orc Brute', 'Wraith', 'Dark Knight', 'Troll', 'Lich', 'Demon Lord', 'Elder Dragon'];
@@ -44,14 +50,15 @@ export function bossOf(habits: Habit[], log: Log, week: string, today: string, b
   const days = Array.from({ length: weeks * 7 }, (_, i) => addDays(week, i));
   const want = days.reduce((n, d) => n + habits.reduce((m, h) => m + expected(h, d), 0), 0);
   if (!want) return undefined;
-  const need = Math.max(1, Math.round(bossShare(beaten) * want)); // nearest whole check, so one quest isn't held to 6 of 7
+  const need = Math.max(1, Math.round(bossShare(beaten, week) * want)); // nearest whole check, so one quest isn't held to 6 of 7
+  const hitOf = bossHits(week);
   let hits = 0;
   let open = 0; // checks still possible from today on: what's due and not yet done
   let wonOn: string | undefined;
   for (const d of days) {
     for (const h of habits) {
       const m = log[d]?.[h.id];
-      if (m && d <= today && isActive(h, d)) hits += BOSS_HITS[m]; // planned quests hit too, without making it tougher
+      if (m && d <= today && isActive(h, d)) hits += hitOf[m]; // planned quests hit too, without making it tougher
       else if (d >= today && (expected(h, d) > 0 || (h.schedule.kind === 'once' && h.schedule.day === d))) open++;
     }
     if (!wonOn && hits >= need) wonOn = d; // compared in hits, so rounding the HP shown can't cost a win
