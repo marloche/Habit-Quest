@@ -145,8 +145,9 @@ export function backupAge(s: State, today: string): number | undefined {
 
 export async function exportFile(s: State, today: string) {
   const file = new File([JSON.stringify(s, null, 1)], `Habit-Quest-${today}.json`, { type: 'application/json' });
-  // iPhone home-screen apps handle the share sheet (Save to Files) better than downloads.
-  if (navigator.canShare?.({ files: [file] })) {
+  // iPhone home-screen apps handle the share sheet (Save to Files) better than downloads. Desktops download: Chrome
+  // and Edge on Windows can share files too, but that opens the Windows Share window and no file lands on disk.
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
     await navigator.share({ files: [file] });
     return;
   }
