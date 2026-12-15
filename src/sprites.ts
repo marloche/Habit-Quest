@@ -27,6 +27,7 @@ export const ICONS: Record<string, string[]> = {
   dumbbell: ['........', 'SS....SS', 'SS....SS', 'SSssssSS', 'SS....SS', 'SS....SS', '........', '........'],
   pen: ['.....www', '....wwsw', '....wsw.', '...wsw..', '..ks....', '.nkn....', 'nbbbn...', 'nnnnn...'], // a quill in an ink pot, so it can't pass for the sword
   apple: ['..eeee..', '.effffe.', 'effffffe', 'effffwfe', '.effffe.', '.effffe.', '.effffe.', '.eeeeee.'], // a slice of bread; the id stays 'apple' because quests save it
+  house: ['...EE...', '..EEEE..', '.EEeeEE.', 'EEEEEEEE', '.ffffff.', '.fcffef.', '.ffffef.', '.ffffef.'], // home and chores: a wooden cottage
   coin: COIN,
   monke: ['..EEEE..', '.EeeeeE.', 'feeffeef', 'fekffkef', '.effffe.', '.eufufe.', '..fkkf..', '...ff...'], // calisthenics: ears out, a grin
   lotus: ['...vv...', '..vuuv..', 'v.vuuv.v', 'vvuuuuvv', '.vuuuuv.', '..vvvv..', 'gGggggGg', '.gggggg.'], // meditation

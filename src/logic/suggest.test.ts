@@ -50,6 +50,8 @@ describe('quest ideas', () => {
     expect(goalsFromText('volunteer more')).toEqual(['kindness']);
     expect(goalsFromText('skincare')).toEqual(['selfcare']);
     expect(goalsFromText('apartment')).toEqual(['home']);
+    for (const w of ['sweep the floor', 'mop', 'dusting', 'garbage', 'fold clothes', 'clean the fridge']) expect(goalsFromText(w), w).toEqual(['home']);
+    expect(goalsFromText('change bedsheets')).toContain('home');
     expect(goalsFromText('career')).toEqual(['focus']);
   });
   it('pre-ticks by time budget, alternating goals, and trims timers to the budget', () => {

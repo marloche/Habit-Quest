@@ -23,7 +23,7 @@ export const GOALS: Goal[] = [
   { id: 'focus', name: 'FOCUS', icon: 'sword', words: ['focus', 'work', 'productiv', 'procrastinat', 'career', 'job', 'deep', 'distract', 'task', 'disciplin', 'plan', 'goal'] },
   { id: 'detox', name: 'DIGITAL DETOX', icon: 'nophone', words: ['phone', 'screen', 'detox', 'scroll', 'doom', 'tiktok', 'instagram', 'youtube', 'internet', 'addict', 'offline', 'digital', 'notification'] }, // not "app" (apple, apartment)
   { id: 'health', name: 'HEALTH', icon: 'apple', words: ['health', 'eat', 'diet', 'food', 'water', 'hydrat', 'nutrition', 'veg', 'sugar', 'cook', 'vitamin', 'teeth', 'weight', 'protein', 'fruit'] },
-  { id: 'home', name: 'HOME', icon: 'star', words: ['home', 'clean', 'tidy', 'mess', 'chore', 'house', 'apartment', 'room', 'laundry', 'declutter', 'organi', 'vacuum', 'dish'] },
+  { id: 'home', name: 'HOME', icon: 'house', words: ['home', 'clean', 'tidy', 'mess', 'chore', 'house', 'apartment', 'room', 'laundry', 'declutter', 'organi', 'vacuum', 'dish', 'sweep', 'mop', 'dust', 'sheet', 'bedsheet', 'fridge', 'trash', 'garbage', 'fold'] },
   { id: 'social', name: 'SOCIAL', icon: 'heart', words: ['friend', 'family', 'social', 'lonely', 'people', 'relationship', 'partner', 'connect', 'parent', 'kids', 'club'] },
   { id: 'kindness', name: 'KINDNESS', icon: 'gift', words: ['kind', 'volunteer', 'donat', 'charit', 'help', 'giving', 'neighbo', 'communit', 'generous', 'thank'] },
   { id: 'money', name: 'MONEY', icon: 'coin', words: ['money', 'save', 'saving', 'budget', 'spend', 'debt', 'financ', 'invest', 'cash', 'frugal', 'rich', 'subscription'] },
@@ -145,16 +145,21 @@ export const IDEAS: Idea[] = [
   idea('health', 'apple', 'Protein at breakfast', '1 egg or a yogurt'),
   idea('health', 'heart', 'Stand up every hour', 'Stand up once'),
   idea('health', 'apple', 'Meal prep', 'Chop 1 vegetable', weekly(1), 45),
-  idea('home', 'star', 'Tidy 10 min', 'Put 1 thing away', daily, 10),
+  idea('home', 'house', 'Tidy 10 min', 'Put 1 thing away', daily, 10),
   idea('home', 'drop', 'Dishes before bed', 'Wash 1 dish'),
-  idea('home', 'star', 'Declutter one spot', 'Toss 1 item', weekly(3), 15),
+  idea('home', 'house', 'Declutter one spot', 'Toss 1 item', weekly(3), 15),
   idea('home', 'drop', 'Laundry', 'Start a load', weekly(2)),
   idea('home', 'leaf', 'Water the plants', '1 plant', weekly(2)),
-  idea('home', 'star', 'Take out the trash', 'Empty 1 bin', weekly(2)),
+  idea('home', 'house', 'Take out the trash', 'Empty 1 bin', weekly(2)),
   idea('home', 'drop', 'Wipe the kitchen', 'Wipe 1 counter'),
-  idea('home', 'star', 'Vacuum', '1 room', weekly(2), 15),
+  idea('home', 'house', 'Vacuum', '1 room', weekly(2), 15),
   idea('home', 'drop', 'Clean the bathroom', 'Wipe the sink', weekly(1), 20),
-  idea('home', 'star', 'Reset the room before bed', 'Put 3 things back'),
+  idea('home', 'house', 'Reset the room before bed', 'Put 3 things back'),
+  idea('home', 'house', 'Change the bedsheets', 'Strip the bed', { kind: 'weekly', times: 1, every: 2 }, 15),
+  idea('home', 'drop', 'Fold laundry', 'Fold 3 things', weekly(2), 10),
+  idea('home', 'house', 'Sweep or mop', '1 floor', weekly(2), 15),
+  idea('home', 'house', 'Dust 1 room', '1 shelf', weekly(1), 10),
+  idea('home', 'drop', 'Clean the fridge', 'Toss 1 old thing', weekly(1), 15),
   idea('social', 'heart', 'Text a friend', 'Send 1 emoji'),
   idea('social', 'heart', 'Call family', '2-minute call', weekly(2)),
   idea('social', 'pen', 'Reply to messages', 'Reply to 1', daily, 10),
@@ -290,10 +295,10 @@ export const EPIC_IDEAS: EpicIdea[] = [
     ['A week', 7, 'Keep a bottle in sight.'], ['A month', 30, 'A glass with each meal.'], ['Two months', 60, 'You will not need reminders.']]),
   linked('health', 'apple', 'Cook 30 meals at home', 'Eat better, spend less', 'Cook at home', 30, [
     ['10 meals', 10, 'Simple meals count.'], ['20 meals', 20, 'Learn one new recipe.'], ['30 meals', 30, 'Cook for someone else.']]),
-  story('home', 'star', 'Declutter the home', 'A home that feels light', [
+  story('home', 'house', 'Declutter the home', 'A home that feels light', [
     ['Kitchen', 'Toss expired food and doubles.'], ['Bedroom', 'Clear every surface.'], ['Closet', "Donate what you didn't wear this year."],
     ['Bathroom', 'Old products out.'], ['Garage', 'Keep, donate or toss. Nothing in between.']]),
-  linked('home', 'star', 'A tidy month', 'Come home to calm', 'Tidy 10 min', 30, [
+  linked('home', 'house', 'A tidy month', 'Come home to calm', 'Tidy 10 min', 30, [
     ['A week', 7, 'Same 10 min each day.'], ['Two weeks', 14, 'Tame one messy hot spot.'], ['A month', 30, 'Notice how home feels.']]),
   counted('social', 'heart', 'Reconnect with 10 friends', 'Keep the people who matter', 10, 'friends', [
     ['First hello', 1, 'Start with the easiest one.'], ['Five friends', 5, 'Try a call, not just a text.'], ['Ten friends', 10, 'Meet one in person.']]),
